@@ -94,7 +94,7 @@ test('minLevel 5: a 768-first client renegotiates, a 768-only client is refused'
   const { tunnel, wire } = client(base, { suites: ['hybrid-768', 'hybrid-1024'] });
   assert.equal(await tunnel.get('/api/text'), 'plain 텍스트');
   assert.equal(tunnel.status.suite, 'hybrid-1024');
-  assert.ok(wire.filter((w) => w.url.endsWith('/pq/hello')).length >= 2);
+  assert.ok(wire.filter((w) => w.url.endsWith('/pq/open')).length >= 2);
   const only768 = client(base, { suites: ['hybrid-768'] }).tunnel;
   await assert.rejects(only768.get('/api/text'), (e) => e instanceof VeilgateError && e.code === 'suite_required');
 });
@@ -103,13 +103,14 @@ test('enabled: false on both sides is a plain application', async (t) => {
   const server = createServer(withVeilgate(options({ enabled: false, token: undefined }), nodeHandler));
   const base = await listen(server);
   t.after(() => server.close());
-  assert.equal((await fetch(`${base}/pq/hello`, { method: 'POST', body: '{}' })).status, 404, 'no tunnel endpoints');
+  assert.equal((await fetch(`${base}/pq/open`, { method: 'POST', body: '{}' })).status, 404, 'no tunnel endpoints');
   assert.equal((await fetch(`${base}/api/secret`)).status, 200, 'protected paths are not enforced');
   const { tunnel, wire } = client(base, { enabled: false, getToken: undefined });
   assert.equal(tunnel.tunnels('/api/secret'), false);
   const r = await tunnel.post('/api/echo?x=1', { a: 1 }, { headers: { Authorization: 'Bearer t' } });
   assert.deepEqual(r, { method: 'POST', query: '?x=1', auth: 'Bearer t', contentType: 'application/json', body: { a: 1 } });
-  assert.deepEqual(await tunnel.call('GET', '/api/teapot'), { status: 418, body: { error: 'teapot' } });
+  const teapot = await tunnel.call('GET', '/api/teapot');
+  assert.deepEqual([teapot.status, teapot.body], [418, { error: 'teapot' }]);
   assert.ok(wire.every((w) => !w.url.includes('/pq/')), 'no handshake');
   assert.equal(tunnel.status, null);
 });

@@ -24,6 +24,7 @@ export async function coreRoundTrip(keys: SessionKeys) {
 
 // client
 const tunnel = new VeilgateTunnel({ baseUrl: '/pq', getToken: () => 'token', suites: ['hybrid-1024'], only: ['/auth/**'], plainBaseUrl: '/api' });
+new VeilgateTunnel({ getToken: () => 't', openPath: '/api/v2/s', callPath: '/api/v2/c', sessionHeader: 'X-Ctx', fields: { v: 'proto', sid: 'ticket' } });
 new VeilgateTunnel({ enabled: false });
 new VeilgateTunnel({ getToken: () => 't', transport: fetch });
 new VeilgateTunnel({ getToken: () => 't', transport: (url, init) => fetch(url, init) });
@@ -51,6 +52,8 @@ const options: VeilgateOptions = {
 };
 const mw = veilgate(options);
 const engine: VeilgateEngine = mw.engine;
+new VeilgateEngine({ token: 't', openPath: '/api/v2/s', callPath: '/api/v2/c', sessionHeader: 'X-Ctx', fields: { v: 'proto', sid: 'ticket' } });
+const paths: string[] = [engine.openPath, engine.callPath, engine.sessionHeader, engine.fields.sid];
 createServer(withVeilgate({ getToken: async () => 't' }, (req, res) => { res.end(req.url); }));
 createServer((req, res) => { void mw(req, res, () => res.end()); });
 veilgate(new VeilgateEngine({ enabled: false }));
@@ -83,3 +86,17 @@ const attached: VeilgateEngine = attachFastify(app, options);
 export class AppModule {}
 
 export const used = [level, ids, matches, re, attached, VEILGATE_OPTIONS];
+
+// 0.2.0 additions: response headers, padding, warm-up, rotation, rate limit, WebSockets.
+async function additions(tunnel: VeilgateTunnel) {
+  await tunnel.connect();
+  const r = await tunnel.call('GET', '/x');
+  const type: string | string[] | undefined = r.headers['content-type'];
+  const ws = tunnel.webSocket('/chat', { protocols: ['v1'], headers: { Authorization: 'Bearer t' } });
+  ws.onmessage = (ev) => { const data: string | ArrayBuffer = ev.data; void data; };
+  ws.onclose = (ev) => { const code: number = ev.code; void code; };
+  ws.send('hi');
+  ws.close(1000, 'bye');
+  void type;
+}
+void additions;

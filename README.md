@@ -37,7 +37,7 @@ Client (browser or Node):
 import { VeilgateTunnel } from '@veilgate-io/client';
 
 const api = new VeilgateTunnel({
-  baseUrl: '/pq',                    // the server answers on /pq/hello and /pq/call
+  baseUrl: '/pq',                    // the server answers on /pq/open and /pq/call
   getToken: () => VEILGATE_TOKEN,    // the same value the server was given
 });
 
@@ -45,10 +45,15 @@ const order = await api.post('/api/orders', { item: 'book', qty: 1 });   // { re
 ```
 
 The route handler receives an ordinary request and needs no changes. On the wire there is one
-`POST /pq/hello` for the handshake, then one `POST /pq/call` per request with a binary body.
+`POST /pq/open` for the handshake, then one `POST /pq/call` per request with a binary body.
 
 Both sides take `enabled: false`, which turns Veilgate off without touching the calling code; see
 the package READMEs.
+
+The plaintext handshake naming is configurable: `openPath`, `callPath`, `sessionHeader` and the
+handshake `fields` can be renamed (set the same values on the client and the server). This only
+changes how the handshake looks on the wire, to hide it from path- and string-based fingerprinting;
+it is not a substitute for the token or for TLS. See the package READMEs.
 
 ## Other servers
 

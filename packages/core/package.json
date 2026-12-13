@@ -1,6 +1,6 @@
 {
   "name": "@veilgate-io/core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Veilgate protocol core: cipher suites, key schedule, AES-256-GCM records and path patterns shared by the Veilgate client and the Node server.",
   "keywords": [
     "veilgate",
@@ -40,7 +40,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "test": "node --test test/core.test.js"
+    "test": "node --test test/core.test.js test/channel.test.js"
   },
   "dependencies": {
     "@noble/post-quantum": "^0.8.0"

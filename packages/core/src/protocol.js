@@ -49,9 +49,23 @@ export async function deriveKeys(suite, sharedSecret, token, pk, ct) {
 export const AAD_REQ = utf8('req');
 export const AAD_RES = utf8('res');
 
-/** request record: counter ‖ GCM_c2s({m,p,b}) */
-export async function sealRequest(keys, ctr, msg) {
-  return concat(ctrBytes(ctr), await seal(keys.c2s, ctr, AAD_REQ, utf8(JSON.stringify(msg))));
+/** Default padding block: a record's plaintext is padded to a multiple of this many bytes. */
+export const DEFAULT_PAD = 256;
+/**
+ * Pad a JSON text with trailing spaces to a multiple of `block` bytes, so the length of a record
+ * shows only which block its message falls in. Trailing whitespace is part of a JSON text
+ * (RFC 8259 §2), so every receiver parses the padded text as before. `block` ≤ 1 disables padding.
+ */
+export function padJson(bytes, block = DEFAULT_PAD) {
+  if (!(block > 1) || bytes.length % block === 0) return bytes;
+  const out = new Uint8Array(Math.ceil(bytes.length / block) * block).fill(0x20);
+  out.set(bytes);
+  return out;
+}
+
+/** request record: counter ‖ GCM_c2s({m,p,b,h}); `pad` is the padding block in bytes (0 = none) */
+export async function sealRequest(keys, ctr, msg, pad = 0) {
+  return concat(ctrBytes(ctr), await seal(keys.c2s, ctr, AAD_REQ, padJson(utf8(JSON.stringify(msg)), pad)));
 }
 /** response record: parse GCM_s2c bound to the request counter */
 export async function openResponse(keys, reqCtr, buf) {

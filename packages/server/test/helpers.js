@@ -53,8 +53,11 @@ export async function conformance(t, base) {
     assert.equal(g.method, 'GET');
     assert.equal(g.body, null);
     assert.equal(await tunnel.get('/api/text'), 'plain 텍스트');
-    assert.deepEqual(await tunnel.call('GET', '/api/empty'), { status: 204, body: undefined });
-    assert.deepEqual(await tunnel.call('GET', '/api/teapot'), { status: 418, body: { error: 'teapot' } });
+    const empty = await tunnel.call('GET', '/api/empty');
+    assert.deepEqual([empty.status, empty.body], [204, undefined]);
+    const teapot = await tunnel.call('GET', '/api/teapot');
+    assert.deepEqual([teapot.status, teapot.body], [418, { error: 'teapot' }]);
+    assert.match(teapot.headers['content-type'], /^application\/json/, 'response headers arrive inside the record');
     assert.equal((await tunnel.call('GET', '/api/nowhere')).status, 404);
   });
 
@@ -62,7 +65,7 @@ export async function conformance(t, base) {
     const { tunnel, wire } = client(base);
     const out = await Promise.all(Array.from({ length: 8 }, (_, i) => tunnel.post('/api/echo', { i })));
     assert.deepEqual(out.map((o) => o.body.i), [0, 1, 2, 3, 4, 5, 6, 7]);
-    assert.equal(wire.filter((w) => w.url.endsWith('/pq/hello')).length, 1);
+    assert.equal(wire.filter((w) => w.url.endsWith('/pq/open')).length, 1);
   });
 
   await t.test('protected path: refused in plaintext, served through the tunnel', async () => {

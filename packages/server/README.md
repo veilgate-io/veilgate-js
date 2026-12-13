@@ -67,7 +67,11 @@ The same options object is accepted by `veilgate()`, `withVeilgate()`, `veilgate
 | `token` | `string` | required (or `getToken`) unless `enabled: false` | The shared access token. Never sent over the wire; it salts the key derivation. |
 | `getToken` | `() => string \| Promise<string>` | | Instead of `token`, for example to read it from a secret manager. Called at each handshake. |
 | `enabled` | `boolean` | `true` | `false` makes the adapter do nothing: no tunnel endpoints, `protectedPaths` not enforced. |
-| `basePath` | `string` | `'/pq'` | The tunnel endpoints are `{basePath}/hello` and `{basePath}/call`. |
+| `basePath` | `string` | `'/pq'` | Prefix of the tunnel endpoints: they are `{basePath}{openPath}` and `{basePath}{callPath}`. |
+| `openPath` | `string` | `'/open'` | Path segment of the plaintext handshake endpoint, appended to `basePath`. Must match the client's `openPath`. |
+| `callPath` | `string` | `'/call'` | Path segment of the encrypted-record endpoint, appended to `basePath`. Must match the client's `callPath`. |
+| `sessionHeader` | `string` | `'X-PQ-Session'` | Name of the header that carries the session id. Compared case-insensitively. Must match the client's `sessionHeader`. |
+| `fields` | object | field names unchanged | Renames the handshake JSON fields (a partial map merged over the defaults): `v`, `suites`, `pk` in the request, `suite`, `sid`, `ct` in the response (and `suite` in the 426 body). Must match the client's `fields`. |
 | `minLevel` | `3 \| 5` | `3` | Minimum NIST level a client must negotiate. `3` accepts `hybrid-768` and `hybrid-1024`; `5` accepts only `hybrid-1024`. |
 | `protectedPaths` | `string[]` | none | Path patterns answered only through the tunnel; a direct request gets `403`. `*` is one path segment, `**` any depth; `'/auth/**'` also matches `/auth`. |
 | `store` | object | `new MemorySessionStore()` | Where sessions and failure counters live. See [Running more than one instance](#running-more-than-one-instance). |
@@ -78,10 +82,53 @@ The same options object is accepted by `veilgate()`, `withVeilgate()`, `veilgate
 | `lockout` | `{ maxFailures?, durationMs? }` | `{ maxFailures: 10, durationMs: 900000 }` | Requests that fail to decrypt, per client, before that client gets `429`; the count starts over after `durationMs`. `maxFailures: 0` turns the lockout off. |
 | `cors` | `{ allowedOrigins?, allowCredentials? }` | no CORS headers | CORS for the two tunnel endpoints only. `allowedOrigins` is a list of exact origins, or `['*']`. |
 | `clientKey` | `(req) => string` | socket address (`request.ip` on Fastify) | Identifies a client for the lockout. `req` is the Node `IncomingMessage`. |
+| `previousTokens` | `string[]` or a function returning them | none | Tokens still accepted while clients move to a new one, newest first. At most four. See [Rotating the token](#rotating-the-token). |
+| `handshakeLimit` | `{ max?, windowMs? }` | `{ max: 120, windowMs: 60000 }` | Handshakes answered per client before `429 rate_limited`. A handshake needs no token and costs a key operation. `max: 0` turns the limit off. Counted in memory, per process. |
+| `pad` | `number` | `256` | Pads each response record to a multiple of this many bytes. `0` turns it off. |
+| `outerHeaders` | `string[]` | `['set-cookie']` | Response headers of your application left on the outer response. Every other header travels inside the record. A browser stores a cookie only from a real header, hence the default; use `[]` when you do not use cookies. |
+| `wsPath` | `string` | `'/ws'` | Path segment of the WebSocket endpoint served by `attachWebSocket()`, appended to `basePath`. |
 
 Exports: `veilgate(options)`, `withVeilgate(options, handler)`, `veilgateFastify`,
-`attachFastify(fastify, options)`, `VeilgateEngine`, `MemorySessionStore`. The middleware returned
+`attachFastify(fastify, options)`, `attachWebSocket(server, target, options?)`, `VeilgateEngine`,
+`MemorySessionStore`. The middleware returned
 by `veilgate()` exposes its engine as `.engine`. TypeScript typings are included.
+
+`openPath`, `callPath`, `sessionHeader` and `fields` change only how the plaintext handshake looks
+on the wire; configure the client and the server alike. They help hide the tunnel from path- and
+string-based fingerprinting (a filter that keys on `/pq/open` or on the field names), but they are
+not a substitute for the token or for TLS: the crypto, the encrypted records and the error codes
+are unchanged, and an attacker who inspects the traffic still sees a JSON handshake and a binary
+reply. The error key and the error-code strings (`suite_required`, `pq_session`, and so on) are not
+renamed.
+
+## Rotating the token
+
+```js
+veilgate({ token: process.env.VEILGATE_TOKEN, previousTokens: [process.env.VEILGATE_OLD_TOKEN] });
+```
+
+Set the new token, list the old one as previous, move the clients to the new token, then remove
+the old one. Meanwhile clients with either token are served: the first request of a session shows
+which token the client holds. Use tokens of at least 128 random bits.
+
+## WebSockets
+
+```js
+import { createServer } from 'node:http';
+import { veilgate, attachWebSocket } from '@veilgate-io/server';
+
+const tunnel = veilgate({ token: process.env.VEILGATE_TOKEN });
+const server = createServer(app.use(tunnel));
+await attachWebSocket(server, tunnel);     // Fastify: fastify.server, NestJS: app.getHttpServer()
+server.listen(3000);
+```
+
+`attachWebSocket` serves `{basePath}/ws`. For each connection the client names the WebSocket it
+wants; the relay opens that one on your application (by default on this same server over loopback,
+or at `{ upstream: 'ws://127.0.0.1:4000' }`) and passes messages both ways, sealed on the outside
+and plain on the inside. Your own WebSocket server needs no changes. It needs the `ws` package
+(`npm install ws`). `protectedPaths` is not enforced for WebSocket upgrades in Node: refuse
+plaintext upgrades in your own WebSocket server if you need that.
 
 ## How a request is handled
 
@@ -139,7 +186,7 @@ app.use(veilgate({
 }));
 ```
 
-With `enabled: false` the adapter is a no-op: `{basePath}/hello` and `{basePath}/call` are not
+With `enabled: false` the adapter is a no-op: `{basePath}/open` and `{basePath}/call` are not
 served, protected paths are reachable directly, and `token` is not needed. Set `enabled: false` on
 the client in the same environment so that it sends ordinary requests.
 

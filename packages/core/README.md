@@ -28,7 +28,7 @@ const suite = SUITES['hybrid-768'];
 const { publicKey, secretKey } = suite.kem.keygen();
 
 // Handshake: send the public key, receive the KEM ciphertext and a session id.
-const hello = await fetch('/pq/hello', {
+const hello = await fetch('/pq/open', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ v: VERSION, suites: [suite.id], pk: toB64(publicKey) }),

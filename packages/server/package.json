@@ -1,6 +1,6 @@
 {
   "name": "@veilgate-io/server",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Veilgate server for Node: terminates the post-quantum encrypted Veilgate tunnel in node:http, Express or Fastify and hands your routes an ordinary request.",
   "keywords": [
     "veilgate",
@@ -42,14 +42,15 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "test": "node --test test/server.test.js"
+    "test": "node --test test/server.test.js test/store.test.js test/features.test.js"
   },
   "dependencies": {
-    "@veilgate-io/core": "^0.1.0"
+    "@veilgate-io/core": "^0.2.0"
   },
   "peerDependencies": {
     "express": ">=4",
-    "fastify": ">=4"
+    "fastify": ">=4",
+    "ws": ">=8"
   },
   "peerDependenciesMeta": {
     "express": {
@@ -57,12 +58,16 @@
     },
     "fastify": {
       "optional": true
+    },
+    "ws": {
+      "optional": true
     }
   },
   "devDependencies": {
-    "@veilgate-io/client": "^0.1.0",
+    "@veilgate-io/client": "^0.2.0",
     "express": "^5.1.0",
-    "fastify": "^5.0.0"
+    "fastify": "^5.0.0",
+    "ws": "^8.18.0"
   },
   "engines": {
     "node": ">=20.19"

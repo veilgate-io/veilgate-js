@@ -67,6 +67,6 @@ test('forRootAsync and enabled: false', async (t) => {
 
   const off = await start(appModule(VeilgateModule.forRoot({ enabled: false })));
   t.after(() => off.app.close());
-  assert.equal((await fetch(`${off.base}/pq/hello`, { method: 'POST' })).status, 404);
+  assert.equal((await fetch(`${off.base}/pq/open`, { method: 'POST' })).status, 404);
   assert.equal((await fetch(`${off.base}/api/secret`)).status, 200);
 });

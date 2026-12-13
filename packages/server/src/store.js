@@ -10,14 +10,40 @@
 //   failures(key)                           -> number
 export class MemorySessionStore {
   #sessions = new Map();
+  #pending = new Set();     // sids that have not authenticated yet, oldest first
   #failures = new Map();
   #clock;
+  #maxLifetimeMs;
+  #maxPending;
+  #sweepIntervalMs;
+  #sweptAt = -Infinity;
 
-  constructor({ clock = Date.now } = {}) { this.#clock = clock; }
+  /**
+   * @param {object} [o]
+   * @param {() => number} [o.clock]            millisecond clock, for tests
+   * @param {number} [o.maxLifetimeMs=86400000] a session is dropped this long after its handshake, however
+   *                                            busy it is; the client then handshakes again. 0 = no limit.
+   * @param {number} [o.maxPending=10000]       sessions that may wait for their first record at once. A
+   *                                            handshake beyond that evicts the oldest waiting one, so a
+   *                                            flood of handshakes cannot grow the store. 0 = no limit.
+   * @param {number} [o.sweepIntervalMs=5000]   how often expired entries are collected
+   */
+  constructor({ clock = Date.now, maxLifetimeMs = 24 * 3600_000, maxPending = 10_000, sweepIntervalMs = 5000 } = {}) {
+    this.#clock = clock;
+    this.#maxLifetimeMs = maxLifetimeMs;
+    this.#maxPending = maxPending;
+    this.#sweepIntervalMs = sweepIntervalMs;
+  }
 
   async create(sid, data, pendingTtlMs) {
-    this.#sweep();
-    this.#sessions.set(sid, { data, expiresAt: this.#clock() + pendingTtlMs, floor: 0, out: 0, seen: new Set() });
+    const now = this.#clock();
+    if (now - this.#sweptAt >= this.#sweepIntervalMs) this.#sweep();
+    this.#remove(sid);
+    this.#sessions.set(sid, { data, expiresAt: now + pendingTtlMs, deadline: this.#maxLifetimeMs > 0 ? now + this.#maxLifetimeMs : Infinity, floor: 0, out: 0, seen: new Set() });
+    if (!data.authenticated) {
+      this.#pending.add(sid);
+      if (this.#maxPending > 0 && this.#pending.size > this.#maxPending) this.#remove(this.#pending.values().next().value);
+    }
   }
 
   async find(sid) { return this.#live(sid)?.data ?? null; }
@@ -31,14 +57,14 @@ export class MemorySessionStore {
       for (const c of drop) e.seen.delete(c);
       e.floor = drop.at(-1);
     }
-    if (!e.data.authenticated) e.data = { ...e.data, authenticated: true };
-    e.expiresAt = this.#clock() + idleTtlMs;
+    if (!e.data.authenticated) { e.data = { ...e.data, authenticated: true }; this.#pending.delete(sid); }
+    e.expiresAt = Math.min(this.#clock() + idleTtlMs, e.deadline);
     return true;
   }
 
   async nextOutCounter(sid) { const e = this.#live(sid); return e ? ++e.out : null; }
 
-  async delete(sid) { this.#sessions.delete(sid); }
+  async delete(sid) { this.#remove(sid); }
 
   async recordFailure(key, windowMs) {
     const now = this.#clock();
@@ -52,16 +78,18 @@ export class MemorySessionStore {
 
   get size() { this.#sweep(); return this.#sessions.size; }
 
+  #remove(sid) { this.#sessions.delete(sid); this.#pending.delete(sid); }
+
   #live(sid) {
     const e = this.#sessions.get(sid);
     if (!e) return null;
-    if (e.expiresAt <= this.#clock()) { this.#sessions.delete(sid); return null; }
+    if (e.expiresAt <= this.#clock()) { this.#remove(sid); return null; }
     return e;
   }
 
   #sweep() {
-    const now = this.#clock();
-    for (const [sid, e] of this.#sessions) if (e.expiresAt <= now) this.#sessions.delete(sid);
+    const now = this.#sweptAt = this.#clock();
+    for (const [sid, e] of this.#sessions) if (e.expiresAt <= now) this.#remove(sid);
     for (const [key, f] of this.#failures) if (f.expiresAt <= now) this.#failures.delete(key);
   }
 }

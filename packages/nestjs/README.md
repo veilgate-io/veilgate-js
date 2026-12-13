@@ -63,7 +63,11 @@ VeilgateModule.forRootAsync({
 | `token` | `string` | required (or `getToken`) unless `enabled: false` | The shared access token. Never sent over the wire; it salts the key derivation. |
 | `getToken` | `() => string \| Promise<string>` | | Instead of `token`, for example to read it from a secret manager. Called at each handshake. |
 | `enabled` | `boolean` | `true` | `false` makes the module do nothing: no tunnel endpoints, `protectedPaths` not enforced. |
-| `basePath` | `string` | `'/pq'` | The tunnel endpoints are `{basePath}/hello` and `{basePath}/call`. |
+| `basePath` | `string` | `'/pq'` | Prefix of the tunnel endpoints: they are `{basePath}{openPath}` and `{basePath}{callPath}`. |
+| `openPath` | `string` | `'/open'` | Path segment of the plaintext handshake endpoint, appended to `basePath`. Must match the client's `openPath`. |
+| `callPath` | `string` | `'/call'` | Path segment of the encrypted-record endpoint, appended to `basePath`. Must match the client's `callPath`. |
+| `sessionHeader` | `string` | `'X-PQ-Session'` | Name of the header that carries the session id. Compared case-insensitively. Must match the client's `sessionHeader`. |
+| `fields` | object | field names unchanged | Renames the handshake JSON fields (a partial map merged over the defaults): `v`, `suites`, `pk` in the request, `suite`, `sid`, `ct` in the response (and `suite` in the 426 body). Must match the client's `fields`. |
 | `minLevel` | `3 \| 5` | `3` | Minimum NIST level a client must negotiate. `3` accepts `hybrid-768` and `hybrid-1024`; `5` accepts only `hybrid-1024`. |
 | `protectedPaths` | `string[]` | none | Path patterns answered only through the tunnel; a direct request gets `403`. `*` is one path segment, `**` any depth; `'/auth/**'` also matches `/auth`. |
 | `store` | object | in memory | Where sessions and failure counters live. For more than one instance see the [server README](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server#running-more-than-one-instance). |
@@ -82,6 +86,13 @@ Paths are matched against the URL as the client sends it. If the application use
 `/api/auth/login`. `basePath` is not affected by the global prefix.
 
 The module also exports the injection token `VEILGATE_OPTIONS` and the `VeilgateOptions` type.
+
+`openPath`, `callPath`, `sessionHeader` and `fields` change only how the plaintext handshake looks
+on the wire; configure the client and the module alike. They help hide the tunnel from path- and
+string-based fingerprinting (a filter that keys on `/pq/open` or on the field names), but they are
+not a substitute for the token or for TLS: the crypto, the encrypted records and the error codes
+are unchanged, and an attacker who inspects the traffic still sees a JSON handshake and a binary
+reply.
 
 ## Error behaviour
 

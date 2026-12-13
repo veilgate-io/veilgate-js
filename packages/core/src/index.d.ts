@@ -91,10 +91,12 @@ export interface ResponseMessage {
   s: number;
   /** Body: parsed JSON, or a string when the response was not JSON. Absent when empty. */
   b?: unknown;
+  /** Response headers that travel inside the tunnel. A header sent more than once is an array. */
+  h?: Record<string, string | string[]>;
 }
 
 /** Build a request record: 8-byte counter, then AES-GCM(c2s) of the JSON message. */
-export declare function sealRequest(keys: Pick<SessionKeys, 'c2s'>, counter: number, message: RequestMessage): Promise<Uint8Array>;
+export declare function sealRequest(keys: Pick<SessionKeys, 'c2s'>, counter: number, message: RequestMessage, pad?: number): Promise<Uint8Array>;
 /** Open a response record that answers the request sent with `requestCounter`. */
 export declare function openResponse(keys: Pick<SessionKeys, 's2c'>, requestCounter: number, record: Uint8Array): Promise<ResponseMessage>;
 
@@ -102,3 +104,32 @@ export declare function openResponse(keys: Pick<SessionKeys, 's2c'>, requestCoun
 export declare function glob(pattern: string): RegExp;
 /** `(patterns) => (path) => boolean`. The query string is ignored. */
 export declare function pathMatcher(patterns?: readonly string[] | null): (path: string) => boolean;
+
+/** Default padding block, in bytes: 256. */
+export declare const DEFAULT_PAD: 256;
+/** Pad a JSON text with trailing spaces to a multiple of `block` bytes. `block` ≤ 1 returns it unchanged. */
+export declare function padJson(bytes: Uint8Array, block?: number): Uint8Array;
+
+// Channels: a WebSocket inside the tunnel (SPEC §13).
+/** Length of the connection nonces `sn` and `cn`, in bytes. */
+export declare const CHANNEL_NONCE: 16;
+export declare const AAD_WSC: Uint8Array;
+export declare const AAD_WSS: Uint8Array;
+export declare const FRAME_TEXT: 1;
+export declare const FRAME_BINARY: 2;
+export declare const FRAME_CLOSE: 3;
+export declare const CLOSE_BAD_FRAME: 4400;
+export declare const CLOSE_SESSION: 4401;
+export declare const CLOSE_UNAUTHORIZED: 4403;
+export declare const CLOSE_LOCKED: 4429;
+export declare const CLOSE_UPSTREAM: 4502;
+export interface ChannelKeys { c2s: CryptoKey; s2c: CryptoKey }
+/** Derive the record keys of one WebSocket connection from the session's `chan` and both nonces. */
+export declare function deriveChannelKeys(chan: Uint8Array, serverNonce: Uint8Array, clientNonce: Uint8Array): Promise<ChannelKeys>;
+export declare function sealChannel(key: CryptoKey, counter: number, aad: Uint8Array, plain: Uint8Array): Promise<Uint8Array>;
+/** Rejects unless the record carries exactly `counter` and authenticates. */
+export declare function openChannel(key: CryptoKey, counter: number, aad: Uint8Array, record: Uint8Array): Promise<Uint8Array>;
+export declare function encodeFrame(type: number, payload: Uint8Array, block?: number): Uint8Array;
+export declare function decodeFrame(plain: Uint8Array): { type: number; payload: Uint8Array };
+export declare function encodeClose(code?: number, reason?: string): Uint8Array;
+export declare function decodeClose(payload: Uint8Array): { code: number; reason: string };

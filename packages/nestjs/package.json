@@ -1,6 +1,6 @@
 {
   "name": "@veilgate-io/nestjs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Veilgate module for NestJS on the Express and Fastify platforms: terminates the post-quantum encrypted Veilgate tunnel before your controllers.",
   "keywords": [
     "veilgate",
@@ -43,7 +43,7 @@
     "test": "node --test test/nestjs.test.js"
   },
   "dependencies": {
-    "@veilgate-io/server": "^0.1.0"
+    "@veilgate-io/server": "^0.2.0"
   },
   "peerDependencies": {
     "@nestjs/common": ">=10",
@@ -54,7 +54,7 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
     "@nestjs/platform-fastify": "^11.0.0",
-    "@veilgate-io/client": "^0.1.0",
+    "@veilgate-io/client": "^0.2.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },

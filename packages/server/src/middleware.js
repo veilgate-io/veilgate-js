@@ -8,7 +8,7 @@
 // request and `next()` runs, so routes, guards and handlers see an ordinary request. Whatever they
 // write is buffered and sent back as one sealed record.
 import { Readable } from 'node:stream';
-import { VeilgateEngine, SESSION_HEADER, MAX_HELLO_BYTES, MIN_RECORD, PREFLIGHT_HEADERS } from './engine.js';
+import { VeilgateEngine, MAX_HELLO_BYTES, MIN_RECORD } from './engine.js';
 
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
@@ -31,10 +31,10 @@ function sendJson(res, status, json, headers = {}) {
 }
 
 /** Make `req` look and read like the inner request. */
-function restoreRequest(req, inner) {
+function restoreRequest(req, inner, sessionHeader) {
   const bytes = inner.body === undefined ? null : Buffer.from(JSON.stringify(inner.body));
   const headers = { ...req.headers };
-  for (const h of [SESSION_HEADER, 'content-length', 'content-type', 'transfer-encoding', 'accept-encoding']) delete headers[h];
+  for (const h of [sessionHeader, 'content-length', 'content-type', 'transfer-encoding', 'accept-encoding']) delete headers[h];
   Object.assign(headers, inner.headers);
   if (bytes) {
     headers['content-type'] ??= 'application/json';
@@ -88,7 +88,7 @@ export function veilgate(options) {
   const middleware = async (req, res, next) => {
     if (!engine.enabled) return next();
     const path = String(req.originalUrl ?? req.url).split('?')[0];
-    const isHello = path === engine.helloPath;
+    const isHello = path === engine.openPath;
     if (!isHello && path !== engine.callPath) {
       // Sensitive endpoints may be declared tunnel-only: refuse them in plaintext.
       if (engine.isProtected(path)) return sendJson(res, 403, { error: 'tunnel_required' });
@@ -96,7 +96,7 @@ export function veilgate(options) {
     }
     const cors = engine.corsHeaders(req.headers.origin);
     try {
-      if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, ...PREFLIGHT_HEADERS }); return res.end(); }
+      if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, ...engine.preflightHeaders }); return res.end(); }
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' }, cors);
       const client = engine.clientKey?.(req) ?? req.socket?.remoteAddress ?? 'unknown';
 
@@ -111,18 +111,20 @@ export function veilgate(options) {
       }
 
       const record = Buffer.isBuffer(req.body) ? req.body : await readBody(req, engine.maxBodySize + MIN_RECORD);
-      const opened = await engine.open(req.headers[SESSION_HEADER], record, client);
+      const opened = await engine.open(req.headers[engine.sessionHeader], record, client);
       if (opened.error) return sendJson(res, opened.error.status, opened.error.json, cors);
 
       const sendSealed = async (status, bodyValue) => {
-        const sealed = await engine.seal(opened.ctx, status, bodyValue);
-        for (const h of ['Content-Encoding', 'Transfer-Encoding', 'ETag']) res.removeHeader(h);
+        // The application's headers travel inside the record; only `outerHeaders` and CORS stay outside.
+        const { inner, outer } = engine.splitHeaders(res.getHeaders());
+        for (const name of res.getHeaderNames()) if (!(name in outer)) res.removeHeader(name);
+        const sealed = await engine.seal(opened.ctx, status, bodyValue, inner);
         res.writeHead(200, { ...cors, 'Content-Type': 'application/octet-stream', 'Content-Length': sealed.length, 'Cache-Control': 'no-store' });
         res.end(sealed);
       };
       if (opened.invalid) return sendSealed(400, { error: 'bad_request' });
 
-      restoreRequest(req, opened);
+      restoreRequest(req, opened, engine.sessionHeader);
       captureResponse(res, (status, bytes) => sendSealed(status, VeilgateEngine.bodyValue(bytes)));
       return next();
     } catch (e) {

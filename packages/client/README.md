@@ -23,7 +23,7 @@ npm install @veilgate-io/client
 import { VeilgateTunnel } from '@veilgate-io/client';
 
 const api = new VeilgateTunnel({
-  baseUrl: '/pq',                                          // where the server answers /hello and /call
+  baseUrl: '/pq',                                          // where the server answers /open and /call
   getToken: () => sessionStorage.getItem('veilgateToken'), // the shared access token
 });
 
@@ -45,12 +45,19 @@ handshake and repeats the call on its own.
 | Option | Type | Default | |
 |---|---|---|---|
 | `getToken` | `() => string` | required unless `enabled: false` | Returns the shared access token. Called at each handshake. It must return the string directly, not a promise. |
-| `baseUrl` | `string` | `''` | Prefix of the tunnel endpoints: requests go to `{baseUrl}/hello` and `{baseUrl}/call`. The servers default to `/pq`, so this is usually `'/pq'` or `'https://api.example.com/pq'`. |
+| `baseUrl` | `string` | `''` | Prefix of the tunnel endpoints: requests go to `{baseUrl}{openPath}` and `{baseUrl}{callPath}`. The servers default to `/pq`, so this is usually `'/pq'` or `'https://api.example.com/pq'`. |
+| `openPath` | `string` | `'/open'` | Path segment of the plaintext handshake endpoint, appended to `baseUrl`. Must match the server's `openPath`. |
+| `callPath` | `string` | `'/call'` | Path segment of the encrypted-record endpoint, appended to `baseUrl`. Must match the server's `callPath`. |
+| `sessionHeader` | `string` | `'X-PQ-Session'` | Name of the header that carries the session id. Compared case-insensitively. Must match the server's `sessionHeader`. |
+| `fields` | object | field names unchanged | Renames the handshake JSON fields (a partial map merged over the defaults): `v`, `suites`, `pk` in the request, `suite`, `sid`, `ct` in the response (and `suite` in the 426 body). Must match the server's `fields`. |
 | `suites` | `string[]` | `['hybrid-768', 'hybrid-1024']` | Cipher suites this client allows, most preferred first. The client never moves to a suite outside this list. |
 | `only` | `string[]` | every path | Path patterns to send through the tunnel. Everything else goes out as an ordinary request. `*` is one path segment, `**` any depth; `'/auth/**'` also matches `/auth`. The query string is ignored when matching. |
 | `plainBaseUrl` | `string` | `''` | Prefix for requests that do not go through the tunnel (paths outside `only`, or all of them with `enabled: false`). |
 | `enabled` | `boolean` | `true` | `false` turns the tunnel off: no handshake, every call is an ordinary request to `{plainBaseUrl}{path}` with the same return shape. |
 | `transport` | `fetch`-compatible function | global `fetch` | Used for every request the tunnel makes. For tests, custom agents or extra `fetch` options. |
+| `pad` | `number` | `256` | Pads each request record to a multiple of this many bytes, so the length of a record does not tell requests apart. `0` turns it off. The server pads its responses on its own. |
+| `wsPath` | `string` | `'/ws'` | Path segment of the WebSocket endpoint, appended to `baseUrl`. Must match the server's `wsPath`. |
+| `WebSocket` | constructor | global `WebSocket` | WebSocket implementation used by `webSocket()`. Browsers and Node 22+ have one. |
 
 Cipher suites:
 
@@ -59,23 +66,49 @@ Cipher suites:
 | `hybrid-768` | ML-KEM-768 + X25519 (X-Wing) | 3 |
 | `hybrid-1024` | ML-KEM-1024 + P-384 | 5 |
 
+## Disguising the handshake
+
+`openPath`, `callPath`, `sessionHeader` and `fields` change only how the plaintext handshake looks
+on the wire; give the client and the server the same profile. They help hide the tunnel from path-
+and string-based fingerprinting (a filter that keys on `/pq/open` or on the field names), but they
+are not a substitute for the token or for TLS: the crypto, the encrypted records and the suite ids
+are unchanged, and an attacker who inspects the traffic still sees a JSON handshake and a binary
+reply.
+
 ## Methods
 
 | Member | |
 |---|---|
-| `call(method, path, body?, { headers }?)` | Resolves to `{ status, body }` whatever the status. |
+| `call(method, path, body?, { headers }?)` | Resolves to `{ status, body, headers }` whatever the status. `headers` are the response headers of your server, with lower-case names. |
 | `json(method, path, body?, { headers }?)` | Resolves to the body. Rejects with `VeilgateError` on a non-2xx status. |
 | `get(path, opts?)`, `del(path, opts?)`, `post(path, body?, opts?)`, `put(path, body?, opts?)`, `patch(path, body?, opts?)` | Shorthands for `json`. |
 | `status` | `{ suite, level, since }` once a handshake has completed, otherwise `null`. |
 | `tunnels(path)` | Whether a request for this path goes through the tunnel. |
 | `reset()` | Drops the session keys. Call it on logout, or when the token changes. |
+| `connect()` | Performs the handshake now instead of on the first call, for example while the page loads. |
+| `webSocket(path, { protocols, headers }?)` | Opens a WebSocket to your server through the tunnel. See [WebSockets](#websockets). |
 
 `path` is the path and query string as your server sees it, for example `/api/orders?page=2`.
 
 Request bodies are JSON values. A response body comes back as parsed JSON, as a string when the
-response was not JSON, and as `undefined` when it was empty. Response headers are not returned.
-Each request and response is buffered whole, so streaming, file uploads and binary downloads do
+response was not JSON, and as `undefined` when it was empty. Response headers travel inside the
+encrypted record and are returned by `call()`. Each request and response is buffered whole, so streaming, file uploads and binary downloads do
 not fit; keep those on ordinary requests.
+
+## WebSockets
+
+```js
+const socket = tunnel.webSocket('/chat?room=1', { headers: { Authorization: `Bearer ${jwt}` } });
+socket.onopen = () => socket.send('hello');
+socket.onmessage = (event) => console.log(event.data);     // string, or ArrayBuffer for binary
+socket.onclose = (event) => console.log(event.code, event.reason);
+```
+
+The result is used like a browser `WebSocket` (`send`, `close`, `readyState`, `protocol`, the four
+events). The path, the headers, the subprotocols and every message are encrypted with keys of the
+session; from outside there is one WebSocket to `{baseUrl}/ws` that carries binary records of
+padded length. The server must serve that endpoint: Spring servers do so by themselves, a Node
+server calls `attachWebSocket` (see `@veilgate-io/server`).
 
 ## Tunnel only some paths
 
@@ -103,9 +136,10 @@ rejection is a `VeilgateError` with `status` and `code`:
 |---|---|---|
 | `unauthorized` | 401 | The server could not open the request: the token differs from the server's, or the request was altered on the way. The session is dropped. |
 | `locked` | 429 | The server has locked this client out after repeated failures. |
+| `rate_limited` | 429 | Too many handshakes from this client address. Try again later. |
 | `suite_required` | 426 | The server requires a suite that is not in `suites`. |
 | `negotiation` | 400 | Suite negotiation did not settle. |
-| `handshake` | status of `/hello` | The handshake failed, for example no Veilgate server at `baseUrl` (404) or a malformed reply. |
+| `handshake` | status of `/open` | The handshake failed, for example no Veilgate server at `baseUrl` (404) or a malformed reply. |
 | `decrypt` | 502 | The response did not authenticate. It may have been altered on the way. |
 | `http` | status of your server's response | Only from `json()` and the shorthands: a non-2xx response. `message` is the body's `error` field when there is one. |
 | other | status of `/call` | An error code from the server passed through, such as `too_large` (413). |
