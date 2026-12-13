@@ -5,10 +5,14 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import express from 'express';
 import Fastify from 'fastify';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, WebSocket as NodeWebSocket } from 'ws';
 import { VeilgateError } from '@veilgate-io/client';
 import { veilgate, withVeilgate, veilgateFastify, attachWebSocket } from '../src/index.js';
 import { TOKEN, client, listen } from './helpers.js';
+
+// Node 20 has no global WebSocket; the `ws` client stands in for it there.
+globalThis.WebSocket ??= NodeWebSocket;
+const WebSocket = globalThis.WebSocket;
 
 const call = (wire) => wire.filter((w) => w.url.endsWith('/pq/call'));
 
