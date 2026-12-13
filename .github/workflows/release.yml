@@ -2,9 +2,16 @@ name: Release
 
 # Runs only when a version tag is pushed, e.g. `git tag v0.1.0 && git push origin v0.1.0`.
 # Before tagging: `node scripts/set-version.mjs 0.1.0`, commit, merge.
+# It can also be started by hand (Actions > Release > Run workflow) with an existing tag,
+# to finish a release whose publish step failed.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to release, e.g. v0.1.0
+        required: true
 
 # One release at a time; never cancel a publish that is half way through.
 concurrency:
@@ -22,6 +29,7 @@ jobs:
       contents: write   # create the GitHub Release
       id-token: write   # sign npm provenance (and authenticate, with trusted publishing)
     env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       # Authentication: an npm granular access token with read and write access to the
       # @veilgate packages (or scope), stored as the repository secret NPM_TOKEN. If the npm
       # account enforces 2FA for publishing, the token must be allowed to bypass it.
@@ -55,8 +63,18 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false   # no dependency cache in release builds
 
+      - name: Check the npm token before building
+        run: |
+          # Fails early, with the reason, when the token cannot publish to the scope.
+          user="$(npm whoami)" || { echo "::error title=NPM_TOKEN rejected::npm does not accept this token (expired, revoked or mistyped)."; exit 1; }
+          echo "npm account: $user"
+          echo "role in the veilgate-io organisation:"
+          npm org ls veilgate-io "$user" || echo "::warning::could not read the organisation membership with this token"
+          echo "token permissions:"
+          npm token list 2>/dev/null | head -20 || true
+
       - name: Tag must match the package versions
-        run: node scripts/set-version.mjs --check "$GITHUB_REF_NAME"
+        run: node scripts/set-version.mjs --check "$RELEASE_TAG"
 
       - run: npm ci
       - run: npm test
@@ -66,7 +84,7 @@ jobs:
       - name: Publish (core, client, server, nestjs)
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           # A pre-release (0.2.0-rc.1) must not become `latest`.
           case "$version" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
           # Dependency order: core first, then client and server, then nestjs.
@@ -87,10 +105,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "::notice::Release $GITHUB_REF_NAME already exists, leaving it as it is"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::notice::Release $RELEASE_TAG already exists, leaving it as it is"
             exit 0
           fi
           flags=""
-          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME" $flags
+          case "$RELEASE_TAG" in *-*) flags="--prerelease" ;; esac
+          gh release create "$RELEASE_TAG" --verify-tag --generate-notes --title "$RELEASE_TAG" $flags
