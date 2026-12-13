@@ -439,7 +439,10 @@ test('files: a download arrives byte for byte, and uploads of every kind reach t
       assert.deepEqual(await tunnel.post('/api/json', { a: 1 }), { got: { a: 1 } }, 'JSON calls are unchanged');
 
       const seen = wire.map((w) => w.reqBody.toString('latin1') + w.res.toString('latin1')).join('');
-      assert.ok(!seen.includes('report.pdf') && !seen.includes('multipart') && !seen.includes('PNG'), 'no file name, type or content on the wire');
+      // Whole markers only: megabytes of ciphertext contain any three-letter string by chance.
+      for (const marker of ['report.pdf', 'multipart', PNG.subarray(0, 8).toString('latin1'), file.subarray(0, 16).toString('latin1')]) {
+        assert.ok(!seen.includes(marker), 'no file name, type or content on the wire');
+      }
     } finally { await stop(); }
   }
 });
