@@ -1,6 +1,6 @@
 // Shared by the server and NestJS tests: the real client over real HTTP, with every byte recorded.
 import assert from 'node:assert/strict';
-import { VeilgateTunnel, VeilgateError } from '@veilgate/client';
+import { VeilgateTunnel, VeilgateError } from '@veilgate-io/client';
 
 export const TOKEN = 'interop-token-0123456789abcdef0123456789';
 

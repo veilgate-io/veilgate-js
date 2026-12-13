@@ -1,4 +1,4 @@
-# @veilgate/client
+# @veilgate-io/client
 
 The Veilgate client for browsers and Node. `VeilgateTunnel` sends your requests through a second
 layer of encryption between the browser and your server, inside the existing HTTPS connection: a
@@ -6,21 +6,21 @@ hybrid post-quantum key exchange (ML-KEM combined with a classical curve), then 
 records. Method, path, query string, headers and body all travel inside the record.
 
 It needs a Veilgate server on the other end:
-[`@veilgate/server`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server) (Node: http, Express, Fastify),
-[`@veilgate/nestjs`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs),
+[`@veilgate-io/server`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server) (Node: http, Express, Fastify),
+[`@veilgate-io/nestjs`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs),
 [veilgate-java](https://github.com/veilgate-io/veilgate-java) (Spring WebFlux, Spring Cloud Gateway, Spring MVC, Servlet) or
 [veilgate-go](https://github.com/veilgate-io/veilgate-go) (standalone proxy for nginx, Apache, Caddy, HAProxy).
 
 ## Install
 
 ```sh
-npm install @veilgate/client
+npm install @veilgate-io/client
 ```
 
 ## Minimal example
 
 ```js
-import { VeilgateTunnel } from '@veilgate/client';
+import { VeilgateTunnel } from '@veilgate-io/client';
 
 const api = new VeilgateTunnel({
   baseUrl: '/pq',                                          // where the server answers /hello and /call
@@ -91,7 +91,7 @@ await api.post('/api/auth/login', creds);    // through the tunnel
 ```
 
 Both kinds of call return the same shape. Give the server the same patterns as its protected
-paths (`protectedPaths` in `@veilgate/server`) and it refuses those paths outside the tunnel.
+paths (`protectedPaths` in `@veilgate-io/server`) and it refuses those paths outside the tunnel.
 
 ## Errors
 
@@ -176,7 +176,7 @@ transport: (url, init) => fetch(url, { ...init, credentials: 'include' }),
   step of its own, so older targets are a matter for your bundler.
 - Node: 20.19 or later (global `fetch` and WebCrypto).
 - ES modules only. TypeScript typings are included.
-- One runtime dependency besides `@veilgate/core`:
+- One runtime dependency besides `@veilgate-io/core`:
   [`@noble/post-quantum`](https://github.com/paulmillr/noble-post-quantum).
 
 ## License

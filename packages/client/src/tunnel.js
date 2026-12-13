@@ -1,6 +1,6 @@
 // Veilgate client tunnel. Wrap any project's API with one object:
 //
-//   import { VeilgateTunnel } from '@veilgate/client';
+//   import { VeilgateTunnel } from '@veilgate-io/client';
 //   const tunnel = new VeilgateTunnel({ baseUrl: '/pq', getToken: () => localStorage.token });
 //   const me  = await tunnel.json('GET', '/users/me');       // throws on non-2xx, returns parsed body
 //   const res = await tunnel.call('GET', '/users/me');       // returns { status, body }
@@ -9,7 +9,7 @@
 // transparently when the server forgets the session. See SPEC.md.
 import {
   VERSION, SUITES, DEFAULT_SUITES, deriveKeys, sealRequest, openResponse, toB64, fromB64, glob,
-} from '@veilgate/core';
+} from '@veilgate-io/core';
 
 export class VeilgateError extends Error {
   constructor(status, message, code) { super(message); this.status = status; this.code = code; }

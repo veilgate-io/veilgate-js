@@ -1,17 +1,17 @@
-# @veilgate/server
+# @veilgate-io/server
 
 The Veilgate server side for Node. It answers the handshake, decrypts each request that arrives
 through the tunnel and hands it to your application as an ordinary request, then encrypts whatever
 your application responds. Routes, body parsers, guards and handlers need no changes.
 
 Adapters for `node:http`, Express / Connect and Fastify are included. For NestJS use
-[`@veilgate/nestjs`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs). The
-client is [`@veilgate/client`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/client).
+[`@veilgate-io/nestjs`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs). The
+client is [`@veilgate-io/client`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/client).
 
 ## Install
 
 ```sh
-npm install @veilgate/server
+npm install @veilgate-io/server
 ```
 
 ## Minimal examples
@@ -20,7 +20,7 @@ Express (or anything that takes `(req, res, next)` middleware):
 
 ```js
 import express from 'express';
-import { veilgate } from '@veilgate/server';
+import { veilgate } from '@veilgate-io/server';
 
 const app = express();
 app.use(veilgate({ token: process.env.VEILGATE_TOKEN }));   // before your routes
@@ -35,7 +35,7 @@ Fastify:
 
 ```js
 import Fastify from 'fastify';
-import { veilgateFastify } from '@veilgate/server';
+import { veilgateFastify } from '@veilgate-io/server';
 
 const app = Fastify();
 await app.register(veilgateFastify, { token: process.env.VEILGATE_TOKEN });   // before your routes
@@ -47,7 +47,7 @@ Plain `node:http`:
 
 ```js
 import { createServer } from 'node:http';
-import { withVeilgate } from '@veilgate/server';
+import { withVeilgate } from '@veilgate-io/server';
 
 createServer(withVeilgate({ token: process.env.VEILGATE_TOKEN }, (req, res) => {
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -185,7 +185,7 @@ The stored `c2s` and `s2c` values are the session's encryption keys: the shared 
 as well protected as the server itself.
 
 ```js
-import { veilgate } from '@veilgate/server';
+import { veilgate } from '@veilgate-io/server';
 import { RedisSessionStore } from './redis-session-store.js';   // your implementation of the table above
 
 app.use(veilgate({ token: process.env.VEILGATE_TOKEN, store: new RedisSessionStore(redis) }));

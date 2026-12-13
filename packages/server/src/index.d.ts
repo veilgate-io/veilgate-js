@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { SuiteId } from '@veilgate/core';
+import type { SuiteId } from '@veilgate-io/core';
 
 /** What a session store keeps for one tunnel session. */
 export interface SessionData {

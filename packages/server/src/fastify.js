@@ -1,7 +1,7 @@
 // Veilgate for Fastify. The tunnel endpoints are ordinary routes; a tunnelled call is replayed
 // through fastify.inject(), so it runs the full request lifecycle (hooks, validation, handlers).
 //
-//   import { veilgateFastify } from '@veilgate/server';
+//   import { veilgateFastify } from '@veilgate-io/server';
 //   await app.register(veilgateFastify, { token: process.env.VEILGATE_TOKEN });
 import crypto from 'node:crypto';
 import { VeilgateEngine, SESSION_HEADER, PREFLIGHT_HEADERS } from './engine.js';

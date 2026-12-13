@@ -2,13 +2,13 @@
 import { createServer } from 'node:http';
 import Fastify from 'fastify';
 import { Module } from '@nestjs/common';
-import { SUITES, DEFAULT_SUITES, deriveKeys, sealRequest, openResponse, pathMatcher, glob, type SessionKeys } from '@veilgate/core';
-import { VeilgateTunnel, VeilgateError, type CallResult } from '@veilgate/client';
+import { SUITES, DEFAULT_SUITES, deriveKeys, sealRequest, openResponse, pathMatcher, glob, type SessionKeys } from '@veilgate-io/core';
+import { VeilgateTunnel, VeilgateError, type CallResult } from '@veilgate-io/client';
 import {
   veilgate, withVeilgate, veilgateFastify, attachFastify, VeilgateEngine, MemorySessionStore,
   type SessionStore, type VeilgateOptions,
-} from '@veilgate/server';
-import { VeilgateModule, VEILGATE_OPTIONS } from '@veilgate/nestjs';
+} from '@veilgate-io/server';
+import { VeilgateModule, VEILGATE_OPTIONS } from '@veilgate-io/nestjs';
 
 // core
 const level: 3 | 5 = SUITES['hybrid-768'].level;

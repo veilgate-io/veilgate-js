@@ -2,7 +2,7 @@
 // hello() answers the handshake; open() turns a request record back into a request; seal() turns
 // the response into a record. The adapters (Node/Express, Fastify, NestJS) only move bytes around.
 import crypto from 'node:crypto';
-import { SUITES, suiteByLevel, VERSION, pathMatcher } from '@veilgate/core';
+import { SUITES, suiteByLevel, VERSION, pathMatcher } from '@veilgate-io/core';
 import { MemorySessionStore } from './store.js';
 
 const TAG = 16;

@@ -1,7 +1,7 @@
 import type { DynamicModule, ModuleMetadata, NestModule } from '@nestjs/common';
-import type { VeilgateOptions } from '@veilgate/server';
+import type { VeilgateOptions } from '@veilgate-io/server';
 
-export type { VeilgateOptions, SessionStore, SessionData } from '@veilgate/server';
+export type { VeilgateOptions, SessionStore, SessionData } from '@veilgate-io/server';
 
 /** Injection token of the options object. */
 export declare const VEILGATE_OPTIONS: string;

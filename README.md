@@ -11,10 +11,10 @@ server side for Node.
 
 | Package | What it is |
 |---|---|
-| [`@veilgate/client`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/client) | `VeilgateTunnel`: the client, for browsers and Node. |
-| [`@veilgate/server`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server) | Server side for `node:http`, Express / Connect and Fastify. |
-| [`@veilgate/nestjs`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs) | `VeilgateModule` for NestJS, on the Express and Fastify platforms. |
-| [`@veilgate/core`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/core) | Cipher suites, key schedule and record format shared by the packages above. You rarely install it yourself. |
+| [`@veilgate-io/client`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/client) | `VeilgateTunnel`: the client, for browsers and Node. |
+| [`@veilgate-io/server`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server) | Server side for `node:http`, Express / Connect and Fastify. |
+| [`@veilgate-io/nestjs`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs) | `VeilgateModule` for NestJS, on the Express and Fastify platforms. |
+| [`@veilgate-io/core`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/core) | Cipher suites, key schedule and record format shared by the packages above. You rarely install it yourself. |
 
 ## Quick start
 
@@ -22,7 +22,7 @@ Server (Express):
 
 ```js
 import express from 'express';
-import { veilgate } from '@veilgate/server';
+import { veilgate } from '@veilgate-io/server';
 
 const app = express();
 app.use(veilgate({ token: process.env.VEILGATE_TOKEN }));   // before your routes
@@ -34,7 +34,7 @@ app.listen(3000);
 Client (browser or Node):
 
 ```js
-import { VeilgateTunnel } from '@veilgate/client';
+import { VeilgateTunnel } from '@veilgate-io/client';
 
 const api = new VeilgateTunnel({
   baseUrl: '/pq',                    // the server answers on /pq/hello and /pq/call

@@ -7,7 +7,7 @@
 // guards, pipes and interceptors see an ordinary request.
 import { Inject, Module } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
-import { VeilgateEngine, veilgate, attachFastify } from '@veilgate/server';
+import { VeilgateEngine, veilgate, attachFastify } from '@veilgate-io/server';
 
 export const VEILGATE_OPTIONS = 'VEILGATE_OPTIONS';
 
@@ -26,7 +26,7 @@ export class VeilgateModule {
     else adapter.use(veilgate(engine));
   }
 
-  /** @param {import('@veilgate/server').VeilgateOptions} options */
+  /** @param {import('@veilgate-io/server').VeilgateOptions} options */
   static forRoot(options) {
     return { module: VeilgateModule, providers: [{ provide: VEILGATE_OPTIONS, useValue: options }] };
   }

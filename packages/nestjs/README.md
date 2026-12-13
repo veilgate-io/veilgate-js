@@ -1,4 +1,4 @@
-# @veilgate/nestjs
+# @veilgate-io/nestjs
 
 The Veilgate server side as a NestJS module, for both the Express and the Fastify platform. The
 module answers the Veilgate handshake, decrypts each request that arrives through the tunnel
@@ -6,13 +6,13 @@ before Nest routes it, and encrypts the response. Controllers, guards, pipes and
 an ordinary request.
 
 It is a thin wrapper around
-[`@veilgate/server`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server). The
-client is [`@veilgate/client`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/client).
+[`@veilgate-io/server`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server). The
+client is [`@veilgate-io/client`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/client).
 
 ## Install
 
 ```sh
-npm install @veilgate/nestjs
+npm install @veilgate-io/nestjs
 ```
 
 `@nestjs/common` and `@nestjs/core` (10 or later) are peer dependencies.
@@ -21,7 +21,7 @@ npm install @veilgate/nestjs
 
 ```ts
 import { Module } from '@nestjs/common';
-import { VeilgateModule } from '@veilgate/nestjs';
+import { VeilgateModule } from '@veilgate-io/nestjs';
 
 @Module({
   imports: [
@@ -56,7 +56,7 @@ VeilgateModule.forRootAsync({
 ## Options
 
 `VeilgateModule.forRoot(options)` and the object returned by `useFactory` take the options of
-`@veilgate/server`:
+`@veilgate-io/server`:
 
 | Option | Type | Default | |
 |---|---|---|---|
@@ -85,7 +85,7 @@ The module also exports the injection token `VEILGATE_OPTIONS` and the `Veilgate
 
 ## Error behaviour
 
-The same as `@veilgate/server`; the full table is in the
+The same as `@veilgate-io/server`; the full table is in the
 [server README](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server#error-behaviour). In short:
 
 - Errors of the tunnel itself are plain JSON `{ "error": "<code>" }`: `401 pq_session` (unknown

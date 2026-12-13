@@ -1,5 +1,5 @@
 {
-  "name": "@veilgate/core",
+  "name": "@veilgate-io/core",
   "version": "0.1.0",
   "description": "Veilgate protocol core: cipher suites, key schedule, AES-256-GCM records and path patterns shared by the Veilgate client and the Node server.",
   "keywords": [

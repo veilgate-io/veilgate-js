@@ -1,6 +1,6 @@
 // Veilgate for Node's http server, Express and anything else that speaks (req, res, next).
 //
-//   import { veilgate } from '@veilgate/server';
+//   import { veilgate } from '@veilgate-io/server';
 //   app.use(veilgate({ token: process.env.VEILGATE_TOKEN }));       // Express: before your routes
 //   createServer((req, res) => mw(req, res, () => handler(req, res)));  // plain Node
 //

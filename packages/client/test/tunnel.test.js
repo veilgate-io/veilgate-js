@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VeilgateTunnel, VeilgateError } from '../src/tunnel.js';
-import { VeilgateEngine } from '@veilgate/server';
+import { VeilgateEngine } from '@veilgate-io/server';
 
 const TOKEN = 'interop-token-0123456789abcdef0123456789';
 

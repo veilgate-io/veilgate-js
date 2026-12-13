@@ -1,20 +1,20 @@
-# @veilgate/core
+# @veilgate-io/core
 
 The parts of the Veilgate protocol that the client and the Node server share: the cipher suites,
 the key derivation, the AES-256-GCM record format and the path patterns. Pure functions on
 `Uint8Array`, using WebCrypto; no DOM and no network access.
 
 Most applications do not install this package directly. Use
-[`@veilgate/client`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/client) in the browser and
-[`@veilgate/server`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server) or
-[`@veilgate/nestjs`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs) on the server.
+[`@veilgate-io/client`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/client) in the browser and
+[`@veilgate-io/server`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/server) or
+[`@veilgate-io/nestjs`](https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs) on the server.
 It is useful on its own when you write another client or test an implementation of the
 [protocol](https://github.com/veilgate-io/spec).
 
 ## Install
 
 ```sh
-npm install @veilgate/core
+npm install @veilgate-io/core
 ```
 
 ## Minimal example
@@ -22,7 +22,7 @@ npm install @veilgate/core
 The client side of one exchange:
 
 ```js
-import { SUITES, VERSION, deriveKeys, sealRequest, openResponse, toB64, fromB64 } from '@veilgate/core';
+import { SUITES, VERSION, deriveKeys, sealRequest, openResponse, toB64, fromB64 } from '@veilgate-io/core';
 
 const suite = SUITES['hybrid-768'];
 const { publicKey, secretKey } = suite.kem.keygen();
@@ -49,7 +49,7 @@ const res = await fetch('/pq/call', {
 const { s: status, b: body } = await openResponse(keys, counter, new Uint8Array(await res.arrayBuffer()));
 ```
 
-`@veilgate/client` does this for you, with suite negotiation, retries and error handling.
+`@veilgate-io/client` does this for you, with suite negotiation, retries and error handling.
 
 ## API
 
@@ -102,8 +102,8 @@ TypeScript typings are included.
 
 ## Turning Veilgate off
 
-This package has no switch of its own. `enabled: false` is an option of `@veilgate/client` and of
-`@veilgate/server` / `@veilgate/nestjs`, for example
+This package has no switch of its own. `enabled: false` is an option of `@veilgate-io/client` and of
+`@veilgate-io/server` / `@veilgate-io/nestjs`, for example
 `enabled: import.meta.env.VITE_VEILGATE_ENABLED !== 'false'` in the browser and
 `enabled: process.env.VEILGATE_ENABLED !== 'false'` on the server.
 
@@ -113,7 +113,7 @@ This package has no switch of its own. `enabled: false` is an option of `@veilga
   sides derive the same keys only when they hold the same token. It is never sent.
 - HTTPS is still required. These functions add a layer under TLS; they do not replace it.
 - The record keys are symmetric. A server that stores them (the session store of
-  `@veilgate/server`) must protect that storage; the default store keeps them in the memory of a
+  `@veilgate-io/server`) must protect that storage; the default store keeps them in the memory of a
   single process.
 - Counters are the only nonce input. A sender must never reuse a counter within a session, and a
   receiver must reject counters it has already seen.

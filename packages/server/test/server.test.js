@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import express from 'express';
 import Fastify from 'fastify';
-import { VeilgateError } from '@veilgate/client';
+import { VeilgateError } from '@veilgate-io/client';
 import { veilgate, withVeilgate, veilgateFastify } from '../src/index.js';
 import { TOKEN, client, conformance, lockout, listen } from './helpers.js';
 

@@ -70,7 +70,7 @@ jobs:
           # A pre-release (0.2.0-rc.1) must not become `latest`.
           case "$version" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
           # Dependency order: core first, then client and server, then nestjs.
-          for name in @veilgate/core @veilgate/client @veilgate/server @veilgate/nestjs; do
+          for name in @veilgate-io/core @veilgate-io/client @veilgate-io/server @veilgate-io/nestjs; do
             # Prints the version when it is on the registry, nothing (or a 404) when it is not.
             published="$(npm view "$name@$version" version 2>/dev/null || true)"
             if [ "$published" = "$version" ]; then

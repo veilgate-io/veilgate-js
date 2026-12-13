@@ -1,7 +1,7 @@
-import type { SuiteId } from '@veilgate/core';
+import type { SuiteId } from '@veilgate-io/core';
 
-export { SUITES, DEFAULT_SUITES, VERSION } from '@veilgate/core';
-export type { Suite, SuiteId } from '@veilgate/core';
+export { SUITES, DEFAULT_SUITES, VERSION } from '@veilgate-io/core';
+export type { Suite, SuiteId } from '@veilgate-io/core';
 
 /**
  * A `fetch`-compatible function. The tunnel calls it as `transport(url, { method, headers, body })`
