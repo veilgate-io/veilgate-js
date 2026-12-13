@@ -1,0 +1,67 @@
+{
+  "name": "@veilgate/nestjs",
+  "version": "0.1.0",
+  "description": "Veilgate module for NestJS on the Express and Fastify platforms: terminates the post-quantum encrypted Veilgate tunnel before your controllers.",
+  "keywords": [
+    "veilgate",
+    "nestjs",
+    "nest",
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "encryption",
+    "tunnel"
+  ],
+  "homepage": "https://github.com/veilgate-io/veilgate-js/tree/main/packages/nestjs#readme",
+  "bugs": {
+    "url": "https://github.com/veilgate-io/veilgate-js/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/veilgate-io/veilgate-js.git",
+    "directory": "packages/nestjs"
+  },
+  "license": "Apache-2.0",
+  "author": "Veilgate",
+  "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test test/nestjs.test.js"
+  },
+  "dependencies": {
+    "@veilgate/server": "^0.1.0"
+  },
+  "peerDependencies": {
+    "@nestjs/common": ">=10",
+    "@nestjs/core": ">=10"
+  },
+  "devDependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/platform-fastify": "^11.0.0",
+    "@veilgate/client": "^0.1.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

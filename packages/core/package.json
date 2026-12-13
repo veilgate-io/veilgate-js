@@ -1,0 +1,54 @@
+{
+  "name": "@veilgate/core",
+  "version": "0.1.0",
+  "description": "Veilgate protocol core: cipher suites, key schedule, AES-256-GCM records and path patterns shared by the Veilgate client and the Node server.",
+  "keywords": [
+    "veilgate",
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "x-wing",
+    "aes-gcm",
+    "hkdf",
+    "encryption"
+  ],
+  "homepage": "https://github.com/veilgate-io/veilgate-js/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/veilgate-io/veilgate-js/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/veilgate-io/veilgate-js.git",
+    "directory": "packages/core"
+  },
+  "license": "Apache-2.0",
+  "author": "Veilgate",
+  "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test test/core.test.js"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.8.0"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

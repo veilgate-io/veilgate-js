@@ -1,0 +1,61 @@
+{
+  "name": "@veilgate/client",
+  "version": "0.1.0",
+  "description": "Veilgate client for browsers and Node: a post-quantum encrypted tunnel (hybrid ML-KEM key exchange, AES-256-GCM records) between the browser and your server, carried inside ordinary HTTPS.",
+  "keywords": [
+    "veilgate",
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "kyber",
+    "x-wing",
+    "encryption",
+    "tunnel",
+    "aes-gcm",
+    "security",
+    "crypto-agility"
+  ],
+  "homepage": "https://github.com/veilgate-io/veilgate-js/tree/main/packages/client#readme",
+  "bugs": {
+    "url": "https://github.com/veilgate-io/veilgate-js/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/veilgate-io/veilgate-js.git",
+    "directory": "packages/client"
+  },
+  "license": "Apache-2.0",
+  "author": "Veilgate",
+  "type": "module",
+  "main": "src/index.js",
+  "module": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test test/tunnel.test.js"
+  },
+  "dependencies": {
+    "@veilgate/core": "^0.1.0"
+  },
+  "devDependencies": {
+    "@veilgate/server": "^0.1.0"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

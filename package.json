@@ -1,0 +1,26 @@
+{
+  "name": "veilgate-js",
+  "private": true,
+  "description": "Veilgate for JavaScript: core, browser/Node client, Node server middleware and NestJS module.",
+  "license": "Apache-2.0",
+  "author": "Veilgate",
+  "type": "module",
+  "workspaces": [
+    "packages/core",
+    "packages/client",
+    "packages/server",
+    "packages/nestjs"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces",
+    "typecheck": "tsc -p tsconfig.json",
+    "set-version": "node scripts/set-version.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

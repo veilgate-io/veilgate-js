@@ -1,0 +1,96 @@
+name: Release
+
+# Runs only when a version tag is pushed, e.g. `git tag v0.1.0 && git push origin v0.1.0`.
+# Before tagging: `node scripts/set-version.mjs 0.1.0`, commit, merge.
+on:
+  push:
+    tags: ['v*']
+
+# One release at a time; never cancel a publish that is half way through.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest   # provenance requires a GitHub-hosted runner
+    permissions:
+      contents: write   # create the GitHub Release
+      id-token: write   # sign npm provenance (and authenticate, with trusted publishing)
+    env:
+      # Authentication: an npm granular access token with read and write access to the
+      # @veilgate packages (or scope), stored as the repository secret NPM_TOKEN. If the npm
+      # account enforces 2FA for publishing, the token must be allowed to bypass it.
+      #
+      # Switching to trusted publishing (OIDC, no stored token):
+      #   1. Each package must already exist on npm, so the first release needs the token.
+      #   2. On npmjs.com, for each of the four packages: Settings > Trusted Publisher >
+      #      GitHub Actions, organization "veilgate-io", repository "veilgate-js",
+      #      workflow filename "release.yml".
+      #   3. Delete the NODE_AUTH_TOKEN line below and the "Require NPM_TOKEN" step, then
+      #      delete the NPM_TOKEN secret. Keep `id-token: write`.
+      #   Trusted publishing needs npm 11.5.1+ on Node 22.14+ (Node 24 here) and generates
+      #   provenance on its own; NPM_CONFIG_PROVENANCE can stay.
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Provenance requires a public repository and a `repository.url` in each package.json
+      # that matches this repository.
+      NPM_CONFIG_PROVENANCE: 'true'
+    steps:
+      - name: Require NPM_TOKEN
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error title=NPM_TOKEN is not set::Add an npm granular access token as the repository secret NPM_TOKEN (Settings > Secrets and variables > Actions), then re-run this workflow."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false   # no dependency cache in release builds
+
+      - name: Tag must match the package versions
+        run: node scripts/set-version.mjs --check "$GITHUB_REF_NAME"
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: node scripts/check-pack.mjs
+
+      - name: Publish (core, client, server, nestjs)
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          # A pre-release (0.2.0-rc.1) must not become `latest`.
+          case "$version" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
+          # Dependency order: core first, then client and server, then nestjs.
+          for name in @veilgate/core @veilgate/client @veilgate/server @veilgate/nestjs; do
+            # Prints the version when it is on the registry, nothing (or a 404) when it is not.
+            published="$(npm view "$name@$version" version 2>/dev/null || true)"
+            if [ "$published" = "$version" ]; then
+              echo "::notice::$name@$version is already on npm, skipping"
+              continue
+            fi
+            echo "::group::npm publish $name@$version (dist-tag $dist_tag)"
+            npm publish --workspace "$name" --access public --tag "$dist_tag"
+            echo "::endgroup::"
+          done
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "::notice::Release $GITHUB_REF_NAME already exists, leaving it as it is"
+            exit 0
+          fi
+          flags=""
+          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME" $flags
