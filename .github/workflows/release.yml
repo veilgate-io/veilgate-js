@@ -65,13 +65,13 @@ jobs:
 
       - name: Check the npm token before building
         run: |
-          # Fails early, with the reason, when the token cannot publish to the scope.
-          user="$(npm whoami)" || { echo "::error title=NPM_TOKEN rejected::npm does not accept this token (expired, revoked or mistyped)."; exit 1; }
-          echo "npm account: $user"
-          echo "role in the veilgate-io organisation:"
-          npm org ls veilgate-io "$user" || echo "::warning::could not read the organisation membership with this token"
-          echo "token permissions:"
-          npm token list 2>/dev/null | head -20 || true
+          # Fails early when npm does not accept the token. Prints no account details.
+          user="$(npm whoami 2>/dev/null)" || { echo "::error title=NPM_TOKEN rejected::npm does not accept this token (expired, revoked or mistyped)."; exit 1; }
+          if npm org ls veilgate-io "$user" --json 2>/dev/null | grep -qE '"(owner|admin|developer)"'; then
+            echo "token accepted; the account is a member of the veilgate-io organisation"
+          else
+            echo "::warning::could not confirm membership of the veilgate-io npm organisation with this token"
+          fi
 
       - name: Tag must match the package versions
         run: node scripts/set-version.mjs --check "$RELEASE_TAG"
