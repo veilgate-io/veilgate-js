@@ -22,17 +22,20 @@ npm install @veilgate-io/core
 The client side of one exchange:
 
 ```js
-import { SUITES, VERSION, deriveKeys, sealRequest, openResponse, toB64, fromB64 } from '@veilgate-io/core';
+import { SUITES, VERSION, AAD_OPEN, AAD_OPENED, ENVELOPE_NONCE, openKeys, sealEnvelope, openEnvelope,
+  deriveKeys, sealRequest, openResponse, concat, utf8, fromUtf8, toB64, fromB64 } from '@veilgate-io/core';
 
 const suite = SUITES['hybrid-768'];
 const { publicKey, secretKey } = suite.kem.keygen();
 
-// Handshake: send the public key, receive the KEM ciphertext and a session id.
-const hello = await fetch('/pq/open', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ v: VERSION, suites: [suite.id], pk: toB64(publicKey) }),
-}).then((r) => r.json());
+// Handshake: send the public key, receive the KEM ciphertext and a session id. Both messages
+// travel in an envelope sealed with a key derived from the token.
+const envelope = await openKeys(token);
+const request = await sealEnvelope(envelope.c2s, AAD_OPEN,
+  utf8(JSON.stringify({ v: VERSION, suites: [suite.id], pk: toB64(publicKey) })));
+const answer = await fetch('/pq/open', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: request });
+const hello = JSON.parse(fromUtf8(await openEnvelope(envelope.s2c,
+  concat(AAD_OPENED, request.subarray(0, ENVELOPE_NONCE)), new Uint8Array(await answer.arrayBuffer()))));
 
 const ct = fromB64(hello.ct);
 const shared = suite.kem.decapsulate(ct, secretKey);
@@ -43,8 +46,8 @@ const counter = 1;
 const record = await sealRequest(keys, counter, { m: 'GET', p: '/api/users/me', h: { authorization: 'Bearer …' } });
 const res = await fetch('/pq/call', {
   method: 'POST',
-  headers: { 'Content-Type': 'application/octet-stream', 'X-PQ-Session': hello.sid },
-  body: record,
+  headers: { 'Content-Type': 'application/octet-stream' },
+  body: concat(fromB64(hello.sid.replace(/-/g, '+').replace(/_/g, '/')), record),   // the 16 bytes of the session id, then the record
 });
 const { s: status, b: body } = await openResponse(keys, counter, new Uint8Array(await res.arrayBuffer()));
 ```
@@ -59,7 +62,7 @@ Suites:
 
 | Export | |
 |---|---|
-| `VERSION` | Protocol version, `1`. |
+| `VERSION` | Protocol version, `2`. |
 | `SUITES` | The suites by id. Each is `{ id, kem, level, label, publicKey, cipherText }`: the KEM (`keygen`, `encapsulate`, `decapsulate`), the NIST level, the key-derivation label and the public key and ciphertext lengths in bytes. |
 | `DEFAULT_SUITES` | `['hybrid-768', 'hybrid-1024']` |
 | `suiteByLevel(minLevel)` | The suites at or above a NIST level, weakest first. |

@@ -1,5 +1,5 @@
 /** Protocol version sent in the handshake. */
-export declare const VERSION: 1;
+export declare const VERSION: 2;
 /** AES-GCM tag length in bytes. */
 export declare const TAG: 16;
 
@@ -36,6 +36,22 @@ export declare function concat(...parts: Uint8Array[]): Uint8Array;
 export declare function toB64(bytes: Uint8Array): string;
 export declare function fromB64(b64: string): Uint8Array;
 export declare function toB64url(bytes: Uint8Array): string;
+export declare function fromB64url(text: string): Uint8Array;
+/** Random bytes from the WebCrypto generator captured when the module loaded. */
+export declare function randomBytes(length: number): Uint8Array;
+
+/** Length of the random nonce in front of a handshake envelope. */
+export declare const ENVELOPE_NONCE: 12;
+export declare const AAD_OPEN: Uint8Array;
+export declare const AAD_OPENED: Uint8Array;
+/** The two keys that seal the handshake messages, derived from the token alone. */
+export declare function openKeys(token: string): Promise<{ c2s: CryptoKey; s2c: CryptoKey }>;
+/** `nonce(12) ‖ AES-GCM(plain)` with a random nonce. */
+export declare function sealEnvelope(key: CryptoKey, aad: Uint8Array, plain: Uint8Array): Promise<Uint8Array>;
+export declare function openEnvelope(key: CryptoKey, aad: Uint8Array, envelope: Uint8Array): Promise<Uint8Array>;
+/** Whether this runtime can read compressed responses (`DecompressionStream`). */
+export declare const canInflate: boolean;
+export declare function inflateRaw(bytes: Uint8Array): Promise<Uint8Array>;
 /** The counter as 8 big-endian bytes. */
 export declare function ctrBytes(counter: number | bigint): Uint8Array;
 /** The 12-byte AES-GCM nonce for a counter: 4 zero bytes, then the counter. */
@@ -83,6 +99,8 @@ export interface RequestMessage {
   b?: unknown;
   /** Request headers. */
   h?: Record<string, string>;
+  /** `1` when the sender can read a compressed response. */
+  z?: 1;
 }
 
 /** The inner response carried by a response record. */
@@ -96,9 +114,13 @@ export interface ResponseMessage {
 }
 
 /** Build a request record: 8-byte counter, then AES-GCM(c2s) of the JSON message. */
-export declare function sealRequest(keys: Pick<SessionKeys, 'c2s'>, counter: number, message: RequestMessage, pad?: number): Promise<Uint8Array>;
+export declare function sealRequest(keys: Pick<SessionKeys, 'c2s'>, counter: number, message: RequestMessage, pad?: number, bytes?: Uint8Array): Promise<Uint8Array>;
+/** A record plaintext: the JSON text of `head`, or with `bytes` the frame `0x01 ‖ headLength(4) ‖ bodyLength(4) ‖ head ‖ bytes`. */
+export declare function encodeMessage(head: object, bytes?: Uint8Array): Uint8Array;
+/** The message of a record plaintext. A framed body is returned as `bytes` on the message. */
+export declare function decodeMessage<T = any>(plain: Uint8Array): T & { bytes?: Uint8Array };
 /** Open a response record that answers the request sent with `requestCounter`. */
-export declare function openResponse(keys: Pick<SessionKeys, 's2c'>, requestCounter: number, record: Uint8Array): Promise<ResponseMessage>;
+export declare function openResponse(keys: Pick<SessionKeys, 's2c'>, requestCounter: number, record: Uint8Array): Promise<ResponseMessage & { bytes?: Uint8Array }>;
 
 /** Compile a path pattern: `*` is one path segment, `**` any depth, a trailing `/**` also matches the path itself. */
 export declare function glob(pattern: string): RegExp;

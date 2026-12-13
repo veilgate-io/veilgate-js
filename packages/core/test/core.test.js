@@ -7,7 +7,7 @@ import {
 } from '../src/index.js';
 
 test('suites: ids, levels and key sizes match what the KEMs produce', () => {
-  assert.equal(VERSION, 1);
+  assert.equal(VERSION, 2);
   assert.deepEqual(DEFAULT_SUITES, ['hybrid-768', 'hybrid-1024']);
   assert.deepEqual(suiteByLevel(3).map((s) => s.id), ['hybrid-768', 'hybrid-1024']);
   assert.deepEqual(suiteByLevel(5).map((s) => s.id), ['hybrid-1024']);

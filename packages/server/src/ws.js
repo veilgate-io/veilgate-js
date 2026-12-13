@@ -17,7 +17,7 @@ const NONCE = 16;
 const TAG = 16;
 const AAD_WSC = Buffer.from('wsc');
 const AAD_WSS = Buffer.from('wss');
-const INFO = Buffer.from('veilgate v1 ws');
+const INFO = Buffer.from('veilgate v2 ws');
 const FRAME_TEXT = 1, FRAME_BINARY = 2, FRAME_CLOSE = 3;
 const CLOSE_BAD_FRAME = 4400, CLOSE_SESSION = 4401, CLOSE_UNAUTHORIZED = 4403, CLOSE_LOCKED = 4429, CLOSE_UPSTREAM = 4502;
 /** Headers of the outer upgrade request that describe that connection, not the inner one. */
@@ -151,8 +151,10 @@ export async function attachWebSocket(server, target, o = {}) {
         return end(CLOSE_BAD_FRAME, 'bad_request');
       }
       const headers = {};
-      for (const [k, v] of Object.entries(req.headers)) {
-        if (!HOP_HEADERS.has(k) && !UPGRADE_HEADERS.has(k) && k !== engine.sessionHeader) headers[k] = v;
+      if (engine.inheritHeaders) {
+        for (const [k, v] of Object.entries(req.headers)) {
+          if (!HOP_HEADERS.has(k) && !UPGRADE_HEADERS.has(k) && k !== engine.sessionHeader) headers[k] = v;
+        }
       }
       if (msg.h && typeof msg.h === 'object') {
         for (const [k, v] of Object.entries(msg.h)) {

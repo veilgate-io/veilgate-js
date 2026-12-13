@@ -91,8 +91,23 @@ export interface VeilgateOptions {
   openPath?: string;
   /** Encrypted-record path segment appended to `basePath`. Default `'/call'`. Must match the client's `callPath`. */
   callPath?: string;
-  /** Header carrying the session id, compared case-insensitively. Default `'X-PQ-Session'`. Must match the client's `sessionHeader`. */
+  /**
+   * Header carrying the session id, compared case-insensitively. Default: none, the session id is
+   * the first 16 bytes of the request body. Must match the client's `sessionHeader`.
+   */
   sessionHeader?: string;
+  /** `false` = the tunnel endpoints answer errors with a status and no body. Default `true`. */
+  errorCodes?: boolean;
+  /**
+   * `false` = the restored request has only `Host` and the headers sent inside the record; cookies
+   * and every other header of the outer request are dropped. Default `true`.
+   */
+  inheritHeaders?: boolean;
+  /**
+   * Patterns of paths whose responses are compressed before they are sealed. Do not list paths
+   * whose response mixes a secret with input an attacker can choose.
+   */
+  compress?: string[];
   /**
    * Rename the plaintext handshake JSON fields. Applies only to the `/open` request and response and the 426 body;
    * the encrypted records and the error codes are unchanged. Keys default to their own names. Must match the client's `fields`.
@@ -133,16 +148,21 @@ export interface VeilgateOptions {
   wsPath?: string;
 }
 
+/** A plaintext answer: a JSON body, or `null` for the bare status (`errorCodes: false`). */
 export interface EngineReply {
   status: number;
-  json: Record<string, unknown>;
+  json: Record<string, unknown> | null;
 }
+/** The answer to a handshake: a sealed reply (`bytes`), or a plaintext error. */
+export type HelloReply = { status: number; bytes: Buffer; json?: undefined } | (EngineReply & { bytes?: undefined });
 
 /** Passed from `open()` to `seal()`. */
 export interface RecordContext {
   sid: string;
   s2c: Buffer;
   counter: number;
+  /** Whether the response of this request may be compressed. */
+  compress: boolean;
 }
 
 export type OpenResult =
@@ -156,7 +176,10 @@ export type OpenResult =
       method: string;
       path: string;
       headers: Record<string, string>;
+      /** The JSON body, or `undefined` when there is none or the body is `raw`. */
       body: unknown;
+      /** A body sent as bytes (a file, a multipart form): hand it to the application unchanged. */
+      raw?: Buffer;
       invalid?: undefined;
       error?: undefined;
     };
@@ -169,8 +192,12 @@ export declare class VeilgateEngine {
   readonly openPath: string;
   /** Full path of the encrypted-record endpoint (`{basePath}{callPath}`). */
   readonly callPath: string;
-  /** Resolved session-id header name, lower-cased. */
+  /** Resolved session-id header name, lower-cased; `''` when the session id travels in the body. */
   readonly sessionHeader: string;
+  readonly errorCodes: boolean;
+  readonly inheritHeaders: boolean;
+  /** `{ error: code }`, or `null` when error codes are switched off. */
+  errorBody(code: string): { error: string } | null;
   /** Resolved handshake field names (defaults merged with the `fields` option). */
   readonly fields: Required<VeilgateFields>;
   readonly minLevel: number;
@@ -181,9 +208,12 @@ export declare class VeilgateEngine {
   /** Whether a path matches `protectedPaths`. */
   isProtected(path: string): boolean;
   locked(client: string): Promise<boolean>;
-  /** Answer the plaintext handshake `POST {openPath}`. `request` is the parsed JSON body. */
-  hello(request: unknown, client: string): Promise<EngineReply>;
-  /** Open the record of `POST {callPath}`. `sid` is the session header value. */
+  /** Answer the handshake `POST {openPath}`. `request` is the raw request body (a sealed envelope). */
+  hello(request: Buffer, client: string): Promise<HelloReply>;
+  /**
+   * Open the body of `POST {callPath}`. `sid` is the session header value; without a session
+   * header the session id is read from the first 16 bytes of `record`.
+   */
   open(sid: string | undefined, record: Buffer, client: string): Promise<OpenResult>;
   /** Seal the inner response into one record. */
   seal(ctx: RecordContext, status: number, body?: unknown, headers?: Record<string, string | string[]>): Promise<Buffer>;
@@ -195,7 +225,7 @@ export declare class VeilgateEngine {
   /** The key sets a record of this session may be sealed with (more than one only during a token rotation), or `null`. */
   findSession(sid: string): Promise<Array<{ key: string; session: SessionData }> | null>;
   /** Response bytes as the value carried in a record: parsed JSON, else a string, `undefined` when empty. */
-  static bodyValue(bytes: Buffer | null | undefined): unknown;
+  static bodyValue(bytes: Buffer | null | undefined, contentType?: string | string[] | number): unknown;
   /** CORS headers for the tunnel endpoints, or `{}` when the origin is not allowed. */
   corsHeaders(origin: string | undefined): Record<string, string>;
 }

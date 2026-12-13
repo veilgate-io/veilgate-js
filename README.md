@@ -70,8 +70,10 @@ The protocol is specified at [veilgate-io/spec](https://github.com/veilgate-io/s
   WebCrypto, and your JavaScript itself is delivered over TLS.
 - The access token is a shared secret that decides who may open a tunnel. It is not user
   authentication; keep your login, sessions and authorization as they are.
-- Requests and responses are JSON or text and are buffered whole. Streaming, file uploads and
-  binary downloads should stay on ordinary requests (see `only` in the client).
+- Requests and responses of any type (JSON, text, files, multipart forms) go through the tunnel,
+  each buffered whole as one record; raise the server's `maxBodySize` for uploads. Responses that
+  never end (server-sent events) do not fit: use a WebSocket, or keep that path outside `only`.
+- Existing `fetch` and axios code needs no changes: `tunnel.install()` routes it through the tunnel.
 
 ## Development
 
@@ -84,8 +86,8 @@ npm run typecheck       # the TypeScript typings
 node scripts/check-pack.mjs   # what each package would publish
 ```
 
-Releasing: `node scripts/set-version.mjs 0.2.0` sets the version in all four packages and in the
-dependency ranges between them. Commit, then push the tag `v0.2.0`; the release workflow tests,
+Releasing: `node scripts/set-version.mjs 0.3.0` sets the version in all four packages and in the
+dependency ranges between them. Commit, then push the tag `v0.3.0`; the release workflow tests,
 publishes the packages to npm and creates the GitHub Release.
 
 ## License

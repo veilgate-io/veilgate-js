@@ -64,7 +64,7 @@ const custom: SessionStore = {
 };
 new VeilgateEngine({ token: 't', store: custom });
 export async function engineUse(record: Buffer) {
-  const hello = await engine.hello({}, 'client');
+  const hello = await engine.hello(record, 'client');
   const opened = await engine.open('sid', record, 'client');
   if (opened.error) return opened.error.status;
   if (opened.invalid) return engine.seal(opened.ctx, 400, { error: 'bad_request' });

@@ -37,8 +37,16 @@ export interface VeilgateTunnelOptions {
   openPath?: string;
   /** Encrypted-record path segment appended to `baseUrl`. Default `'/call'`. Must match the server's `callPath`. */
   callPath?: string;
-  /** Header carrying the session id. Default `'X-PQ-Session'`. Must match the server's `sessionHeader`. */
+  /**
+   * Header carrying the session id. Default: none, the session id is the first 16 bytes of the
+   * request body. Must match the server's `sessionHeader`.
+   */
   sessionHeader?: string;
+  /**
+   * `credentials` of the tunnel's own requests. `'omit'` keeps cookies off them; cookies on the
+   * outer request travel outside the record. Default: the transport's own default.
+   */
+  credentials?: 'omit' | 'same-origin' | 'include';
   /**
    * Rename the plaintext handshake JSON fields. Applies only to the `/open` request and response and the 426 body;
    * the encrypted records are unchanged. Keys default to their own names. Must match the server's `fields`.
@@ -73,12 +81,35 @@ export interface WebSocketOptions {
 export interface CallOptions {
   /** Request headers. Inside the tunnel they are encrypted with the rest of the request. */
   headers?: Record<string, string>;
+  /** Abort the call. */
+  signal?: AbortSignal;
+}
+
+/** Options of `request()`. */
+export interface RequestOptions extends CallOptions {
+  /** The body as `fetch` takes it. A string is the body text itself, not a JSON value. */
+  body?: string | FormData | Blob | URLSearchParams | ArrayBuffer | ArrayBufferView;
+  /** Called while the request is sent: bytes sent so far, and in all. Browsers only. */
+  onUpload?: (loaded: number, total: number) => void;
+  /** Called while the response arrives: bytes received so far, and in all (0 when unknown). Browsers only. */
+  onDownload?: (loaded: number, total: number) => void;
+}
+
+export interface RequestResult {
+  status: number;
+  /** Response headers of your server, lower-case names. */
+  headers: Record<string, string | string[]>;
+  /** The response body, or `undefined` when it is empty. */
+  bytes?: Uint8Array;
 }
 
 export interface CallResult<T = any> {
   /** HTTP status of your server's response. */
   status: number;
-  /** Parsed JSON, a string when the response was not JSON, or `undefined` when it was empty. */
+  /**
+   * Parsed JSON, a string for a text response, a `Uint8Array` for anything else (an image, a
+   * download), or `undefined` when the response was empty.
+   */
   body: T;
   /** Response headers of your server, lower-case names. A header sent more than once is an array. */
   headers: Record<string, string | string[]>;
@@ -125,7 +156,27 @@ export declare class VeilgateTunnel {
   webSocket(path: string, options?: WebSocketOptions): VeilgateSocket;
   /** Drop the session keys. The next call performs a new handshake. */
   reset(): void;
-  /** One request. Resolves with the status and body whatever the status; rejects with `VeilgateError` only when the tunnel itself fails. */
+  /**
+   * `fetch` through the tunnel: the same arguments and a standard `Response`. Uploads (`FormData`,
+   * `Blob`, `File`, buffers) and downloads (`blob()`, `arrayBuffer()`) pass byte for byte. Paths the
+   * tunnel does not cover and other origins are sent as ordinary requests.
+   */
+  fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
+  /** One tunnelled request with a `fetch`-style body, returning the response bytes. Reports transfer progress. */
+  request(method: string, path: string, options?: RequestOptions): Promise<RequestResult>;
+  /**
+   * Replace the page's `fetch` and `XMLHttpRequest` so that existing code (fetch, axios, any
+   * XHR-based library) uses the tunnel for the paths it covers, unchanged. Returns a function
+   * that restores the originals.
+   */
+  install(target?: object): () => void;
+  /** The API path of a URL, or `null` when it is not addressed to this API (another origin). */
+  pathOf(url: string): string | null;
+  /**
+   * One request. `body` is a JSON value, or `FormData`, a `Blob`, `URLSearchParams` or a buffer,
+   * which are sent byte for byte. Resolves with the status and body whatever the status; rejects
+   * with `VeilgateError` only when the tunnel itself fails.
+   */
   call<T = any>(method: string, path: string, body?: unknown, options?: CallOptions): Promise<CallResult<T>>;
   /** Like `call`, but resolves with the body and rejects with `VeilgateError` (code `'http'`) on a non-2xx status. */
   json<T = any>(method: string, path: string, body?: unknown, options?: CallOptions): Promise<T>;

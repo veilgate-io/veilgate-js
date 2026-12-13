@@ -1,6 +1,6 @@
 {
   "name": "@veilgate-io/client",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Veilgate client for browsers and Node: a post-quantum encrypted tunnel (hybrid ML-KEM key exchange, AES-256-GCM records) between the browser and your server, carried inside ordinary HTTPS.",
   "keywords": [
     "veilgate",
@@ -47,10 +47,10 @@
     "test": "node --test test/tunnel.test.js"
   },
   "dependencies": {
-    "@veilgate-io/core": "^0.2.0"
+    "@veilgate-io/core": "^0.3.0"
   },
   "devDependencies": {
-    "@veilgate-io/server": "^0.2.0"
+    "@veilgate-io/server": "^0.3.0"
   },
   "engines": {
     "node": ">=20.19"

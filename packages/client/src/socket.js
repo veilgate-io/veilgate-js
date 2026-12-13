@@ -81,8 +81,9 @@ export class VeilgateSocket extends EventTarget {
       };
       ws.onclose = (ev) => { this.#inbound = this.#inbound.then(() => this.#closed(ws, ev)); };
       ws.onerror = () => {};   // a close event always follows and carries the outcome
-    } catch {
-      this.#finish(1006, '', false, true);
+    } catch (e) {
+      // The handshake failed: report it with the close code the server would have used.
+      this.#finish(e?.code === 'unauthorized' ? 4403 : e?.status === 429 ? 4429 : 1006, '', false, true);
     }
   }
 

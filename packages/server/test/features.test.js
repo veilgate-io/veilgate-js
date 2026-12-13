@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import express from 'express';
 import Fastify from 'fastify';
 import { WebSocketServer, WebSocket as NodeWebSocket } from 'ws';
-import { VeilgateError } from '@veilgate-io/client';
+import crypto from 'node:crypto';
+import { VeilgateError, VeilgateTunnel } from '@veilgate-io/client';
 import { veilgate, withVeilgate, veilgateFastify, attachWebSocket } from '../src/index.js';
 import { TOKEN, client, listen } from './helpers.js';
 
@@ -99,7 +100,7 @@ test('padding: requests and responses of different sizes have the same length on
     const { tunnel, wire } = client(base);
     for (const n of [1, 20, 60]) await tunnel.get(`/api/size/${n}`);
     const calls = call(wire);
-    assert.deepEqual([...new Set(calls.map((w) => w.reqBody.length))], [8 + 256 + 16]);
+    assert.deepEqual([...new Set(calls.map((w) => w.reqBody.length))], [16 + 8 + 256 + 16]);   // session id + record
     assert.deepEqual([...new Set(calls.map((w) => w.res.length))], [8 + 256 + 16]);
     assert.equal((await tunnel.get('/api/size/400')).data.length, 400);
     assert.equal(call(wire).at(-1).res.length, 8 + 768 + 16);
@@ -107,7 +108,7 @@ test('padding: requests and responses of different sizes have the same length on
     // Padding is each sender's own choice: an unpadded client talks to a padding server and back.
     const bare = client(base, { pad: 0 });
     assert.equal((await bare.tunnel.get('/api/size/3')).data, 'xxx');
-    assert.ok(call(bare.wire)[0].reqBody.length < 100);
+    assert.ok(call(bare.wire)[0].reqBody.length < 120);
   } finally { server.close(); }
 });
 
@@ -274,8 +275,7 @@ test('websocket: a wrong token is refused and counted; a forgotten session is re
 
     const { tunnel, wire } = client(base);
     await tunnel.connect();
-    const sid = wire[0].res.toString().match(/"sid":"([^"]+)"/)[1];
-    await mw.engine.store.delete(sid);                       // the server restarts, or the session expires
+    await mw.engine.store.delete(tunnel.session.sid);                       // the server restarts, or the session expires
     const ws = tunnel.webSocket('/chat?room=again');
     assert.equal(await nextMessage(ws), 'welcome again');
     assert.equal(wire.filter((w) => w.url.endsWith('/pq/open')).length, 2);
@@ -312,3 +312,212 @@ test('websocket: other upgrade paths still reach the application directly', asyn
     plain.close();
   } finally { close(); }
 });
+
+// ------------------------------------------------------------------ strict headers, bare errors, compression
+
+test('inheritHeaders: false: the application sees only what travelled inside the record', async () => {
+  const app = (opts) => {
+    const a = express();
+    a.use(veilgate({ token: TOKEN, ...opts }));
+    a.get('/api/seen', (req, res) => res.json({ cookie: req.headers.cookie ?? null, auth: req.headers.authorization ?? null, agent: req.headers['user-agent'] ?? null, host: !!req.headers.host }));
+    return a;
+  };
+  for (const [opts, cookie] of [[{}, 'outer=1'], [{ inheritHeaders: false }, null]]) {
+    const server = createServer(app(opts));
+    const base = await listen(server);
+    try {
+      const { tunnel } = client(base);
+      const inner = tunnel.transport;
+      tunnel.transport = (url, init) => inner(url, { ...init, headers: { ...init.headers, Cookie: 'outer=1' } });
+      const seen = await tunnel.get('/api/seen', { headers: { Authorization: 'Bearer in-record' } });
+      assert.equal(seen.cookie, cookie);
+      assert.equal(seen.auth, 'Bearer in-record');
+      assert.equal(seen.host, true);
+      if (opts.inheritHeaders === false) assert.equal(seen.agent, null);
+    } finally { server.close(); }
+  }
+});
+
+test('errorCodes: false: refusals have a status and nothing else, and the client still recovers', async () => {
+  const mw = veilgate({ token: TOKEN, errorCodes: false });
+  const server = createServer(express().use(mw).get('/api/ok', (req, res) => res.json({ ok: true })));
+  const base = await listen(server);
+  try {
+    const { tunnel, wire } = client(base);
+    await tunnel.get('/api/ok');
+    const sent = call(wire)[0];
+    const replay = await fetch(sent.url, { method: 'POST', headers: sent.reqHeaders, body: sent.reqBody });
+    assert.deepEqual([replay.status, await replay.text()], [409, '']);
+    const garbage = await fetch(`${base}/pq/open`, { method: 'POST', body: Buffer.alloc(64, 7) });
+    assert.deepEqual([garbage.status, await garbage.text()], [401, '']);
+    await mw.engine.store.delete(tunnel.session.sid);
+    assert.deepEqual(await tunnel.get('/api/ok'), { ok: true });
+  } finally { server.close(); }
+});
+
+test('compress: declared paths are deflated before sealing, others are not', async () => {
+  const rows = Array.from({ length: 300 }, (_, i) => ({ id: i, label: 'the same words again and again' }));
+  const app = express();
+  app.use(veilgate({ token: TOKEN, compress: ['/api/rows/**'] }));
+  app.get('/api/rows/all', (req, res) => res.json(rows));
+  app.get('/api/plain', (req, res) => res.json(rows));
+  const fast = Fastify();
+  await fast.register(veilgateFastify, { token: TOKEN, compress: ['/api/rows/**'] });
+  fast.get('/api/rows/all', async () => rows);
+  fast.get('/api/plain', async () => rows);
+  const server = createServer(app);
+  for (const [base, stop] of [[await listen(server), () => server.close()], [await fast.listen({ port: 0, host: '127.0.0.1' }), () => fast.close()]]) {
+    try {
+      const { tunnel, wire } = client(base);
+      assert.deepEqual(await tunnel.get('/api/rows/all'), rows);
+      assert.deepEqual(await tunnel.get('/api/plain'), rows);
+      const [small, plain] = call(wire).map((w) => w.res.length);
+      assert.ok(small * 4 < plain, `compressed ${small} bytes, uncompressed ${plain} bytes`);
+    } finally { await stop(); }
+  }
+});
+
+// ------------------------------------------------------------------ files, forms and unchanged application code
+
+/** An application with the usual file endpoints, on Express or Fastify. */
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xd8, 0x00, 0x80]), crypto.randomBytes(5000)]);
+async function fileServers() {
+  const app = express();
+  app.use(veilgate({ token: TOKEN, maxBodySize: 4 * 1024 * 1024 }));
+  app.get('/api/file', (req, res) => res.type('image/png').set('Content-Disposition', 'attachment; filename="a.png"').send(PNG));
+  app.post('/api/upload', express.raw({ type: () => true, limit: '8mb' }), (req, res) => {
+    res.json({ type: req.headers['content-type'], length: req.body.length, sha: crypto.createHash('sha256').update(req.body).digest('hex'), head: req.body.subarray(0, 60).toString('latin1') });
+  });
+  app.post('/api/json', express.json(), (req, res) => res.json({ got: req.body }));
+  app.get('/api/text', (req, res) => res.type('text/plain').send('{"not": "parsed"}'));
+  const server = createServer(app);
+  const fast = Fastify({ bodyLimit: 8 * 1024 * 1024 });
+  await fast.register(veilgateFastify, { token: TOKEN, maxBodySize: 4 * 1024 * 1024 });
+  fast.addContentTypeParser('*', { parseAs: 'buffer' }, (req, body, done) => done(null, body));
+  fast.get('/api/file', async (req, reply) => reply.type('image/png').header('Content-Disposition', 'attachment; filename="a.png"').send(PNG));
+  fast.post('/api/upload', async (req) => ({ type: req.headers['content-type'], length: req.body.length, sha: crypto.createHash('sha256').update(req.body).digest('hex'), head: req.body.subarray(0, 60).toString('latin1') }));
+  fast.post('/api/json', async (req) => ({ got: req.body }));
+  fast.get('/api/text', async (req, reply) => reply.type('text/plain').send('{"not": "parsed"}'));
+  return [[await listen(server), () => server.close()], [await fast.listen({ port: 0, host: '127.0.0.1' }), () => fast.close()]];
+}
+const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+
+test('files: a download arrives byte for byte, and uploads of every kind reach the application unchanged', async () => {
+  for (const [base, stop] of await fileServers()) {
+    try {
+      const { tunnel, wire } = client(base);
+      const res = await tunnel.fetch('/api/file');
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('content-type'), 'image/png');
+      assert.match(res.headers.get('content-disposition'), /a\.png/);
+      assert.ok(Buffer.from(await res.arrayBuffer()).equals(PNG), 'the download is intact');
+      assert.ok((await tunnel.call('GET', '/api/file')).body instanceof Uint8Array, 'call() returns the bytes');
+
+      const file = crypto.randomBytes(300_000);
+      const raw = await (await tunnel.fetch('/api/upload', { method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' } })).json();
+      assert.deepEqual([raw.type, raw.length, raw.sha], ['application/zip', file.length, sha(file)]);
+
+      const blob = await (await tunnel.fetch('/api/upload', { method: 'POST', body: new Blob([file], { type: 'image/jpeg' }) })).json();
+      assert.deepEqual([blob.type, blob.sha], ['image/jpeg', sha(file)]);
+
+      const form = new FormData();
+      form.append('title', '보고서');
+      form.append('file', new Blob([file], { type: 'application/pdf' }), 'report.pdf');
+      const multi = await (await tunnel.fetch('/api/upload', { method: 'POST', body: form })).json();
+      assert.match(multi.type, /^multipart\/form-data; boundary=/);
+      assert.ok(multi.head.startsWith(`--${multi.type.split('boundary=')[1]}`), 'the body is the multipart text the boundary announces');
+      assert.ok(multi.length > file.length);
+
+      const query = await (await tunnel.fetch('/api/upload', { method: 'POST', body: new URLSearchParams({ a: '1', b: '둘' }) })).json();
+      assert.match(query.type, /^application\/x-www-form-urlencoded/);
+      assert.equal(query.head, 'a=1&b=%EB%91%98');
+
+      // fetch semantics: a string is the body itself, and the response text is not re-parsed.
+      const json = await (await tunnel.fetch('/api/json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ a: [1, 2] }) })).json();
+      assert.deepEqual(json, { got: { a: [1, 2] } });
+      assert.equal(await (await tunnel.fetch('/api/text')).text(), '{"not": "parsed"}');
+      assert.deepEqual(await tunnel.post('/api/json', { a: 1 }), { got: { a: 1 } }, 'JSON calls are unchanged');
+
+      const seen = wire.map((w) => w.reqBody.toString('latin1') + w.res.toString('latin1')).join('');
+      assert.ok(!seen.includes('report.pdf') && !seen.includes('multipart') && !seen.includes('PNG'), 'no file name, type or content on the wire');
+    } finally { await stop(); }
+  }
+});
+
+test('install(): code written for fetch and XMLHttpRequest uses the tunnel without being changed', async () => {
+  const [[base, stop], [, stopOther]] = await fileServers();
+  await stopOther();
+  try {
+    const plain = [];
+    // A stand-in for the page's globals; the fake XMLHttpRequest only records that it was used.
+    class NativeXhr extends EventTarget {
+      upload = new EventTarget();
+      readyState = 0; status = 0; responseText = '';
+      open(method, url) { this.url = url; }
+      setRequestHeader() {}
+      send() { plain.push(`xhr ${this.url}`); this.readyState = 4; this.status = 299; this.dispatchEvent(new Event('load')); this.dispatchEvent(new Event('loadend')); }
+    }
+    const page = {
+      fetch: (url, init) => { if (!String(url).includes('/pq/')) plain.push(`fetch ${url}`); return fetch(url, init); },
+      XMLHttpRequest: NativeXhr,
+    };
+    const tunnel = new VeilgateTunnel({ baseUrl: `${base}/pq`, plainBaseUrl: base, getToken: () => TOKEN, only: ['/api/**'] });
+    const uninstall = tunnel.install(page);
+    tunnel.NativeXhr = null;   // the fake cannot carry the tunnel's own requests; without it they go by fetch
+
+    // fetch, exactly as an application writes it
+    const res = await page.fetch(`${base}/api/json`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"q":1}' });
+    assert.deepEqual(await res.json(), { got: { q: 1 } });
+    assert.ok(Buffer.from(await (await page.fetch(`${base}/api/file`)).arrayBuffer()).equals(PNG));
+    assert.deepEqual(plain, [], 'nothing went out in plaintext');
+
+    // XMLHttpRequest, as axios drives it
+    const xhr = (method, url, { body, type = '', headers = {} } = {}) => new Promise((resolve, reject) => {
+      const x = new page.XMLHttpRequest();
+      const states = [];
+      x.open(method, url, true);
+      x.responseType = type;
+      for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+      x.onreadystatechange = function () { states.push(this.readyState); };
+      x.onloadend = () => resolve({ x, states });
+      x.onerror = reject;
+      x.send(body);
+    });
+    const posted = await xhr('POST', `${base}/api/json`, { body: '{"n":2}', headers: { 'Content-Type': 'application/json', Accept: 'application/json' } });
+    assert.equal(posted.x.status, 200);
+    assert.deepEqual(JSON.parse(posted.x.responseText), { got: { n: 2 } });
+    assert.match(posted.x.getResponseHeader('Content-Type'), /^application\/json/);
+    assert.match(posted.x.getAllResponseHeaders(), /content-type: application\/json/);
+    assert.deepEqual(posted.states, [2, 3, 4]);   // 1 fired inside open(), before the handler was set
+    const image = await xhr('GET', `${base}/api/file`, { type: 'arraybuffer' });
+    assert.ok(Buffer.from(image.x.response).equals(PNG));
+    const asBlob = await xhr('GET', `${base}/api/file`, { type: 'blob' });
+    assert.deepEqual([asBlob.x.response.type, asBlob.x.response.size], ['image/png', PNG.length]);
+    const form = new FormData();
+    form.append('file', new Blob([PNG], { type: 'image/png' }), 'a.png');
+    const uploaded = await xhr('POST', `${base}/api/upload`, { body: form, type: 'json' });
+    assert.match(uploaded.x.response.type, /^multipart\/form-data/);
+    assert.deepEqual(plain, [], 'still nothing in plaintext');
+
+    // Outside `only`, or on another origin: the originals, untouched.
+    await page.fetch(`${base}/other`).catch(() => {});
+    await page.fetch('https://cdn.example.invalid/lib.js').catch(() => {});
+    const outside = await xhr('GET', `${base}/other`);
+    assert.equal(outside.x.status, 299);
+    assert.deepEqual(plain, [`fetch ${base}/other`, 'fetch https://cdn.example.invalid/lib.js', `xhr ${base}/other`]);
+
+    // abort() is reported once, as the platform does
+    const events = [];
+    const aborted = new page.XMLHttpRequest();
+    for (const name of ['abort', 'error', 'load', 'loadend']) aborted.addEventListener(name, () => events.push(name));
+    aborted.open('GET', `${base}/api/file`);
+    aborted.send();
+    aborted.abort();
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepEqual(events, ['abort', 'loadend']);
+
+    uninstall();
+    assert.equal(page.XMLHttpRequest, NativeXhr);
+  } finally { await stop(); }
+});
+

@@ -8,7 +8,7 @@
 // request and `next()` runs, so routes, guards and handlers see an ordinary request. Whatever they
 // write is buffered and sent back as one sealed record.
 import { Readable } from 'node:stream';
-import { VeilgateEngine, MAX_HELLO_BYTES, MIN_RECORD } from './engine.js';
+import { VeilgateEngine, MAX_HELLO_BYTES, MIN_RECORD, SID_BYTES } from './engine.js';
 
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
@@ -24,20 +24,31 @@ function readBody(req, limit) {
   });
 }
 
+/** A plaintext answer: a JSON body, or the bare status when `json` is null. */
 function sendJson(res, status, json, headers = {}) {
+  if (json === null || json === undefined) {
+    res.writeHead(status, { ...headers, 'Content-Length': 0, 'Cache-Control': 'no-store' });
+    return res.end();
+  }
   const bytes = Buffer.from(JSON.stringify(json));
   res.writeHead(status, { ...headers, 'Content-Type': 'application/json', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
   res.end(bytes);
 }
+function sendBytes(res, status, bytes, headers = {}) {
+  res.writeHead(status, { ...headers, 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
+  res.end(bytes);
+}
 
 /** Make `req` look and read like the inner request. */
-function restoreRequest(req, inner, sessionHeader) {
-  const bytes = inner.body === undefined ? null : Buffer.from(JSON.stringify(inner.body));
-  const headers = { ...req.headers };
-  for (const h of [sessionHeader, 'content-length', 'content-type', 'transfer-encoding', 'accept-encoding']) delete headers[h];
+function restoreRequest(req, inner, engine) {
+  // A raw body (a file, a multipart form) is handed on byte for byte; a JSON value is serialised.
+  const bytes = inner.raw ?? (inner.body === undefined ? null : Buffer.from(JSON.stringify(inner.body)));
+  // Strict mode: nothing of the outer request reaches the application except its Host.
+  const headers = engine.inheritHeaders ? { ...req.headers } : (req.headers.host ? { host: req.headers.host } : {});
+  for (const h of [engine.sessionHeader, 'content-length', 'content-type', 'transfer-encoding', 'accept-encoding']) delete headers[h];
   Object.assign(headers, inner.headers);
   if (bytes) {
-    headers['content-type'] ??= 'application/json';
+    headers['content-type'] ??= inner.raw ? 'application/octet-stream' : 'application/json';
     headers['content-length'] = String(bytes.length);
   }
   req.method = inner.method;
@@ -46,14 +57,18 @@ function restoreRequest(req, inner, sessionHeader) {
   req.headers = headers;
   req.rawHeaders = Object.entries(headers).flat();
   // Parsed body for frameworks with body parsers (Express, NestJS): they see it as already parsed.
-  req.body = inner.body;
-  req._body = true;
+  // A raw body is left to the application's own parser (multer, express.raw, ...), which reads the stream.
+  if (inner.raw) { delete req.body; delete req._body; } else { req.body = inner.body; req._body = true; }
   // Raw stream for handlers that read the request themselves.
   const source = Readable.from(bytes ? [bytes] : []);
   for (const m of ['on', 'once', 'addListener', 'prependListener', 'removeListener', 'off', 'pipe', 'unpipe', 'read', 'resume', 'pause', 'setEncoding']) {
     req[m] = (...args) => { const out = source[m](...args); return out === source ? req : out; };
   }
   req[Symbol.asyncIterator] = () => source[Symbol.asyncIterator]();
+  // The outer request has been read to its end; the restored one has not. Body parsers ask.
+  for (const name of ['readable', 'readableEnded', 'readableLength', 'readableFlowing']) {
+    Object.defineProperty(req, name, { configurable: true, get: () => source[name] });
+  }
 }
 
 /** Buffer everything the application writes; hand it to `done(status, bytes)` once it ends. */
@@ -91,26 +106,22 @@ export function veilgate(options) {
     const isHello = path === engine.openPath;
     if (!isHello && path !== engine.callPath) {
       // Sensitive endpoints may be declared tunnel-only: refuse them in plaintext.
-      if (engine.isProtected(path)) return sendJson(res, 403, { error: 'tunnel_required' });
+      if (engine.isProtected(path)) return sendJson(res, 403, null);   // no body: nothing says why
       return next();
     }
     const cors = engine.corsHeaders(req.headers.origin);
     try {
       if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, ...engine.preflightHeaders }); return res.end(); }
-      if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' }, cors);
+      if (req.method !== 'POST') return sendJson(res, 405, engine.errorBody('method_not_allowed'), cors);
       const client = engine.clientKey?.(req) ?? req.socket?.remoteAddress ?? 'unknown';
 
       if (isHello) {
-        let body = req.body;   // already parsed when a JSON body parser ran before us
-        if (!body || typeof body !== 'object' || Buffer.isBuffer(body)) {
-          const raw = Buffer.isBuffer(body) ? body : await readBody(req, MAX_HELLO_BYTES);
-          try { body = JSON.parse(raw.toString('utf8')); } catch { body = null; }
-        }
-        const r = await engine.hello(body, client);
-        return sendJson(res, r.status, r.json, cors);
+        const raw = Buffer.isBuffer(req.body) ? req.body : await readBody(req, MAX_HELLO_BYTES);
+        const r = await engine.hello(raw, client);
+        return r.bytes ? sendBytes(res, r.status, r.bytes, cors) : sendJson(res, r.status, r.json, cors);
       }
 
-      const record = Buffer.isBuffer(req.body) ? req.body : await readBody(req, engine.maxBodySize + MIN_RECORD);
+      const record = Buffer.isBuffer(req.body) ? req.body : await readBody(req, engine.maxBodySize + MIN_RECORD + SID_BYTES);
       const opened = await engine.open(req.headers[engine.sessionHeader], record, client);
       if (opened.error) return sendJson(res, opened.error.status, opened.error.json, cors);
 
@@ -124,13 +135,13 @@ export function veilgate(options) {
       };
       if (opened.invalid) return sendSealed(400, { error: 'bad_request' });
 
-      restoreRequest(req, opened, engine.sessionHeader);
-      captureResponse(res, (status, bytes) => sendSealed(status, VeilgateEngine.bodyValue(bytes)));
+      restoreRequest(req, opened, engine);
+      captureResponse(res, (status, bytes) => sendSealed(status, VeilgateEngine.bodyValue(bytes, res.getHeader('content-type'))));
       return next();
     } catch (e) {
-      if (e?.tooLarge) return sendJson(res, 413, { error: 'too_large' }, cors);
+      if (e?.tooLarge) return sendJson(res, 413, engine.errorBody('too_large'), cors);
       if (typeof next === 'function' && next.length) return next(e);
-      if (!res.headersSent) return sendJson(res, 500, { error: 'veilgate_error' }, cors);
+      if (!res.headersSent) return sendJson(res, 500, engine.errorBody('veilgate_error'), cors);
       res.destroy(e);
     }
   };

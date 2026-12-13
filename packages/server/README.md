@@ -68,9 +68,12 @@ The same options object is accepted by `veilgate()`, `withVeilgate()`, `veilgate
 | `getToken` | `() => string \| Promise<string>` | | Instead of `token`, for example to read it from a secret manager. Called at each handshake. |
 | `enabled` | `boolean` | `true` | `false` makes the adapter do nothing: no tunnel endpoints, `protectedPaths` not enforced. |
 | `basePath` | `string` | `'/pq'` | Prefix of the tunnel endpoints: they are `{basePath}{openPath}` and `{basePath}{callPath}`. |
-| `openPath` | `string` | `'/open'` | Path segment of the plaintext handshake endpoint, appended to `basePath`. Must match the client's `openPath`. |
+| `openPath` | `string` | `'/open'` | Path segment of the handshake endpoint, appended to `basePath`. Must match the client's `openPath`. |
 | `callPath` | `string` | `'/call'` | Path segment of the encrypted-record endpoint, appended to `basePath`. Must match the client's `callPath`. |
-| `sessionHeader` | `string` | `'X-PQ-Session'` | Name of the header that carries the session id. Compared case-insensitively. Must match the client's `sessionHeader`. |
+| `sessionHeader` | `string` | none | By default the session id is the first 16 bytes of each call body and there is no header. Set a name to read it from that request header instead; the client must be given the same name. |
+| `errorCodes` | `boolean` | `true` | `false` answers the tunnel's own errors with the status and an empty body, so nothing names the error. The client works from the status. |
+| `inheritHeaders` | `boolean` | `true` | `false` gives your application only `Host` and the headers the client sent inside the tunnel. Cookies and every other header of the outer request are dropped. |
+| `compress` | `string[]` | none | Path patterns whose responses are compressed before they are encrypted. See [Compression](#compression). |
 | `fields` | object | field names unchanged | Renames the handshake JSON fields (a partial map merged over the defaults): `v`, `suites`, `pk` in the request, `suite`, `sid`, `ct` in the response (and `suite` in the 426 body). Must match the client's `fields`. |
 | `minLevel` | `3 \| 5` | `3` | Minimum NIST level a client must negotiate. `3` accepts `hybrid-768` and `hybrid-1024`; `5` accepts only `hybrid-1024`. |
 | `protectedPaths` | `string[]` | none | Path patterns answered only through the tunnel; a direct request gets `403`. `*` is one path segment, `**` any depth; `'/auth/**'` also matches `/auth`. |
@@ -78,12 +81,12 @@ The same options object is accepted by `veilgate()`, `withVeilgate()`, `veilgate
 | `sessionTtlMs` | `number` | `86400000` (24 h) | Idle lifetime of a session. Each accepted request renews it. |
 | `pendingTtlMs` | `number` | `60000` (60 s) | Lifetime of a session that has completed the handshake but not yet sent a valid request. |
 | `seenMax` | `number` | `1024` | Request counters remembered per session to detect replays. |
-| `maxBodySize` | `number` | `1048576` (1 MiB) | Largest request accepted through the tunnel, in bytes. |
+| `maxBodySize` | `number` | `1048576` (1 MiB) | Largest request accepted through the tunnel, in bytes. Raise it for file uploads; each request is held in memory once. |
 | `lockout` | `{ maxFailures?, durationMs? }` | `{ maxFailures: 10, durationMs: 900000 }` | Requests that fail to decrypt, per client, before that client gets `429`; the count starts over after `durationMs`. `maxFailures: 0` turns the lockout off. |
 | `cors` | `{ allowedOrigins?, allowCredentials? }` | no CORS headers | CORS for the two tunnel endpoints only. `allowedOrigins` is a list of exact origins, or `['*']`. |
 | `clientKey` | `(req) => string` | socket address (`request.ip` on Fastify) | Identifies a client for the lockout. `req` is the Node `IncomingMessage`. |
 | `previousTokens` | `string[]` or a function returning them | none | Tokens still accepted while clients move to a new one, newest first. At most four. See [Rotating the token](#rotating-the-token). |
-| `handshakeLimit` | `{ max?, windowMs? }` | `{ max: 120, windowMs: 60000 }` | Handshakes answered per client before `429 rate_limited`. A handshake needs no token and costs a key operation. `max: 0` turns the limit off. Counted in memory, per process. |
+| `handshakeLimit` | `{ max?, windowMs? }` | `{ max: 120, windowMs: 60000 }` | Handshakes answered per client before `429 rate_limited`. A handshake costs a key operation. `max: 0` turns the limit off. Counted in memory, per process. |
 | `pad` | `number` | `256` | Pads each response record to a multiple of this many bytes. `0` turns it off. |
 | `outerHeaders` | `string[]` | `['set-cookie']` | Response headers of your application left on the outer response. Every other header travels inside the record. A browser stores a cookie only from a real header, hence the default; use `[]` when you do not use cookies. |
 | `wsPath` | `string` | `'/ws'` | Path segment of the WebSocket endpoint served by `attachWebSocket()`, appended to `basePath`. |
@@ -93,12 +96,11 @@ Exports: `veilgate(options)`, `withVeilgate(options, handler)`, `veilgateFastify
 `MemorySessionStore`. The middleware returned
 by `veilgate()` exposes its engine as `.engine`. TypeScript typings are included.
 
-`openPath`, `callPath`, `sessionHeader` and `fields` change only how the plaintext handshake looks
-on the wire; configure the client and the server alike. They help hide the tunnel from path- and
-string-based fingerprinting (a filter that keys on `/pq/open` or on the field names), but they are
-not a substitute for the token or for TLS: the crypto, the encrypted records and the error codes
-are unchanged, and an attacker who inspects the traffic still sees a JSON handshake and a binary
-reply. The error key and the error-code strings (`suite_required`, `pq_session`, and so on) are not
+`openPath`, `callPath`, `sessionHeader` and `fields` change names on the wire; configure the
+client and the server alike. Since 0.3 the handshake is sealed with a key derived from the token and
+the session id travels in the call body, so an observer sees two paths and binary bodies of padded
+length: no field name, no suite id, no Veilgate header. Renaming the paths removes the last fixed
+string. None of this replaces the token or TLS. The error key and the error-code strings (`suite_required`, `pq_session`, and so on) are not
 renamed.
 
 ## Rotating the token
@@ -146,9 +148,30 @@ plaintext upgrades in your own WebSocket server if you need that.
 On the wire, every answer to `{basePath}/call` that carries a record has status `200` and content
 type `application/octet-stream`; the status your application set is inside the record.
 
-Bodies are JSON or text and are buffered whole. Binary responses, streaming and server-sent events
-do not fit through the tunnel. The client receives the status and body of the response, not its
-headers.
+Every request and every response is buffered whole and travels as one record. JSON, text and
+bytes (files, images, multipart forms) all fit; a response that never ends (server-sent events)
+does not. The client receives the status, the headers and the body of the response.
+
+## Files and other bodies
+
+A request body arrives the way the client sent it. JSON arrives as JSON. A `FormData`, a file or
+any other bytes arrive byte for byte with their `Content-Type`, so multer, `@fastify/multipart`
+and `express.raw()` work as they do on an ordinary request. A response is carried by its
+`Content-Type`: JSON as JSON, text as text, everything else as the bytes it is.
+
+Each request and each response is one record, held in memory. Raise `maxBodySize` to the largest
+upload you accept.
+
+## Compression
+
+Encrypted bytes do not compress, so the usual gzip of your server or proxy does nothing for
+tunnelled responses. `compress: ['/api/catalog/**']` compresses the responses of those paths
+before they are encrypted, for clients that can read them (the Veilgate client can).
+
+Do not list a path whose response contains both a secret and something the caller can choose,
+such as a page that echoes a query parameter next to a session token. The size of a compressed
+response then leaks the secret a little with every request (the BREACH attack). Lists, catalogues
+and other responses without secrets are safe.
 
 ## Error behaviour
 
@@ -157,9 +180,9 @@ Errors of the tunnel itself are plain JSON `{ "error": "<code>" }` with `Cache-C
 | Status | `error` | When |
 |---|---|---|
 | 400 | `bad_request` | Malformed handshake (version, suite list, public key length), or a record too short to be one. |
+| 401 | `unauthorized` | The handshake did not open: the client's token differs from the server's. Or a record did not decrypt: it was altered. Counts toward the lockout. |
 | 401 | `pq_session` | Unknown or expired session. The client performs a new handshake and retries on its own. |
-| 401 | `unauthorized` | The record did not decrypt: the client's token differs, or the record was altered. Counts toward the lockout. |
-| 403 | `tunnel_required` | A path in `protectedPaths` was requested outside the tunnel. |
+| 403 | none | A path in `protectedPaths` was requested outside the tunnel. The answer has no body. |
 | 405 | `method_not_allowed` | A tunnel endpoint was called with a method other than `POST` or `OPTIONS` (Fastify answers its usual 404). |
 | 409 | `pq_replay` | A request counter was seen before. |
 | 413 | `too_large` | The request is larger than `maxBodySize` (on Fastify, its own body-limit error). |

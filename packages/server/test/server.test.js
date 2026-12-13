@@ -122,7 +122,7 @@ test('CORS: preflight and allowed origin', async (t) => {
   const pre = await fetch(`${base}/pq/call`, { method: 'OPTIONS', headers: { Origin: 'https://app.example.com' } });
   assert.equal(pre.status, 204);
   assert.equal(pre.headers.get('access-control-allow-origin'), 'https://app.example.com');
-  assert.match(pre.headers.get('access-control-allow-headers'), /X-PQ-Session/);
+  assert.equal(pre.headers.get('access-control-allow-headers'), 'Content-Type', 'no session header to allow');
   const other = await fetch(`${base}/pq/call`, { method: 'OPTIONS', headers: { Origin: 'https://evil.example.com' } });
   assert.equal(other.headers.get('access-control-allow-origin'), null);
 });

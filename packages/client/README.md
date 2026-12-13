@@ -46,9 +46,10 @@ handshake and repeats the call on its own.
 |---|---|---|---|
 | `getToken` | `() => string` | required unless `enabled: false` | Returns the shared access token. Called at each handshake. It must return the string directly, not a promise. |
 | `baseUrl` | `string` | `''` | Prefix of the tunnel endpoints: requests go to `{baseUrl}{openPath}` and `{baseUrl}{callPath}`. The servers default to `/pq`, so this is usually `'/pq'` or `'https://api.example.com/pq'`. |
-| `openPath` | `string` | `'/open'` | Path segment of the plaintext handshake endpoint, appended to `baseUrl`. Must match the server's `openPath`. |
+| `openPath` | `string` | `'/open'` | Path segment of the handshake endpoint, appended to `baseUrl`. Must match the server's `openPath`. |
 | `callPath` | `string` | `'/call'` | Path segment of the encrypted-record endpoint, appended to `baseUrl`. Must match the server's `callPath`. |
-| `sessionHeader` | `string` | `'X-PQ-Session'` | Name of the header that carries the session id. Compared case-insensitively. Must match the server's `sessionHeader`. |
+| `sessionHeader` | `string` | none | By default the session id is the first 16 bytes of each call body and no header is added. Set a name only when the server is configured with the same `sessionHeader`. |
+| `credentials` | `'omit' \| 'same-origin' \| 'include'` | the browser's default | `credentials` of the requests the tunnel makes. `'omit'` keeps cookies off them; send what your server needs in `headers` instead. |
 | `fields` | object | field names unchanged | Renames the handshake JSON fields (a partial map merged over the defaults): `v`, `suites`, `pk` in the request, `suite`, `sid`, `ct` in the response (and `suite` in the 426 body). Must match the server's `fields`. |
 | `suites` | `string[]` | `['hybrid-768', 'hybrid-1024']` | Cipher suites this client allows, most preferred first. The client never moves to a suite outside this list. |
 | `only` | `string[]` | every path | Path patterns to send through the tunnel. Everything else goes out as an ordinary request. `*` is one path segment, `**` any depth; `'/auth/**'` also matches `/auth`. The query string is ignored when matching. |
@@ -66,20 +67,26 @@ Cipher suites:
 | `hybrid-768` | ML-KEM-768 + X25519 (X-Wing) | 3 |
 | `hybrid-1024` | ML-KEM-1024 + P-384 | 5 |
 
-## Disguising the handshake
+## What is visible from outside
 
-`openPath`, `callPath`, `sessionHeader` and `fields` change only how the plaintext handshake looks
-on the wire; give the client and the server the same profile. They help hide the tunnel from path-
-and string-based fingerprinting (a filter that keys on `/pq/open` or on the field names), but they
-are not a substitute for the token or for TLS: the crypto, the encrypted records and the suite ids
-are unchanged, and an attacker who inspects the traffic still sees a JSON handshake and a binary
-reply.
+Both the handshake and every call are binary bodies of padded length. The handshake is sealed with
+a key derived from the token, so it shows no field name, no suite id and no public key; a call is
+the session id (16 random bytes) followed by a record. There is no Veilgate header. What remains
+visible is the two paths, which `openPath` and `callPath` rename (give the client and the server
+the same values), the size and timing of the requests, and the headers the browser adds on its
+own (`Cookie`, `User-Agent`, `Origin`).
+
+The person using the page can still read their own traffic in the page itself: the keys are in
+its memory. Veilgate makes the Network tab useless for that; it cannot stop a debugger.
 
 ## Methods
 
 | Member | |
 |---|---|
-| `call(method, path, body?, { headers }?)` | Resolves to `{ status, body, headers }` whatever the status. `headers` are the response headers of your server, with lower-case names. |
+| `fetch(input, init?)` | The standard `fetch`, through the tunnel: same arguments, resolves to a standard `Response`. Paths outside `only` go out as ordinary requests. |
+| `install()` | Routes the page's existing `fetch`, axios and `XMLHttpRequest` calls through the tunnel without changing them. Returns a function that undoes it. See [Existing code](#existing-code-fetch-and-axios). |
+| `call(method, path, body?, { headers, signal }?)` | Resolves to `{ status, body, headers }` whatever the status. `headers` are the response headers of your server, with lower-case names. |
+| `request(method, path, { headers, body, signal, onUpload, onDownload }?)` | The low-level call: resolves to `{ status, headers, bytes }` with the body as bytes, and reports progress. |
 | `json(method, path, body?, { headers }?)` | Resolves to the body. Rejects with `VeilgateError` on a non-2xx status. |
 | `get(path, opts?)`, `del(path, opts?)`, `post(path, body?, opts?)`, `put(path, body?, opts?)`, `patch(path, body?, opts?)` | Shorthands for `json`. |
 | `status` | `{ suite, level, since }` once a handshake has completed, otherwise `null`. |
@@ -90,10 +97,43 @@ reply.
 
 `path` is the path and query string as your server sees it, for example `/api/orders?page=2`.
 
-Request bodies are JSON values. A response body comes back as parsed JSON, as a string when the
-response was not JSON, and as `undefined` when it was empty. Response headers travel inside the
-encrypted record and are returned by `call()`. Each request and response is buffered whole, so streaming, file uploads and binary downloads do
-not fit; keep those on ordinary requests.
+A request body is a JSON value, or bytes: a `FormData`, `Blob`, `File`, `URLSearchParams`,
+`ArrayBuffer` or typed array is sent as it is, and your server receives the same multipart form or
+file it would receive from an ordinary request. With `call()` a response body comes back as parsed
+JSON, as a string for text, as a `Uint8Array` for anything else (an image, a PDF, a zip), and as
+`undefined` when it was empty. Response headers travel inside the encrypted record.
+
+Each request and each response is one encrypted record, held in memory whole on both sides. The
+server accepts requests up to its `maxBodySize` (1 MiB unless raised), so raise that for uploads.
+Responses that never end (server-sent events) do not fit; use a [WebSocket](#websockets) or leave
+that path outside `only`.
+
+## Existing code: fetch and axios
+
+```js
+const tunnel = new VeilgateTunnel({ baseUrl: '/pq', getToken, only: ['/api/**'] });
+tunnel.install();
+
+// Nothing below changes.
+const users = await fetch('/api/users').then((r) => r.json());
+await axios.post('/api/upload', formData, { onUploadProgress: (e) => bar.value = e.loaded / e.total });
+```
+
+`install()` replaces the global `fetch` and `XMLHttpRequest` with versions that send a request
+through the tunnel when its path matches `only` (every same-origin path without `only`) and leave
+every other request alone. axios, and any library built on one of the two, follows. Upload and
+download progress events report the encrypted bytes as they cross the network.
+
+Call it once, before the first request, and before code that keeps its own reference to `fetch`.
+
+What it cannot reach, because the browser makes these requests itself: `<img src>`, `<a href>`
+downloads, form submissions, `navigator.sendBeacon`, and synchronous `XMLHttpRequest`. On a path
+the server protects they are refused (403). Load such a file with `fetch` and show it from a blob
+URL instead:
+
+```js
+img.src = URL.createObjectURL(await (await fetch('/api/photo/7')).blob());
+```
 
 ## WebSockets
 
@@ -134,7 +174,7 @@ rejection is a `VeilgateError` with `status` and `code`:
 
 | `code` | `status` | Meaning |
 |---|---|---|
-| `unauthorized` | 401 | The server could not open the request: the token differs from the server's, or the request was altered on the way. The session is dropped. |
+| `unauthorized` | 401 | The server did not accept the token (reported by the handshake, before any call is sent), or a request was altered on the way. The session is dropped. |
 | `locked` | 429 | The server has locked this client out after repeated failures. |
 | `rate_limited` | 429 | Too many handshakes from this client address. Try again later. |
 | `suite_required` | 426 | The server requires a suite that is not in `suites`. |
@@ -150,8 +190,8 @@ surface. Network failures are not wrapped: whatever `transport` rejects with (a 
 `suites` has no known suite, and the first call throws one when WebCrypto is unavailable (a page
 that is not served over HTTPS or from localhost).
 
-A wrong token shows up on the first call, not at the handshake: the handshake does not carry the
-token.
+A wrong token is refused at the handshake: the handshake is sealed with a key derived from the
+token, and the server answers only a handshake it can open.
 
 ## Turning it off per environment
 
@@ -189,9 +229,12 @@ transport: (url, init) => fetch(url, { ...init, credentials: 'include' }),
 
 ## Security notes
 
-- The token is a shared secret that gates the tunnel. It is never sent; it salts the key
-  derivation, so a client with a different token derives different keys and its requests do not
-  open. Anyone who has the token can open a tunnel, so treat it as a credential.
+- The token is a shared secret that gates the tunnel. It is never sent; it seals the handshake and
+  salts the key derivation, so a client with a different token gets no session. Anyone who has
+  the token can open a tunnel, so treat it as a credential.
+- Generate the token: at least 16 random bytes (128 bits), for example
+  `openssl rand -base64 32`. It is not a password. Someone who records one handshake can test
+  guesses against it offline, and only a token that cannot be guessed makes that pointless.
 - A token that ships inside a public JavaScript bundle is known to everyone who can load the page.
   Recorded traffic stays unreadable to an attacker who only listens, because the session keys
   also depend on the key exchange, but such a token keeps nobody out.

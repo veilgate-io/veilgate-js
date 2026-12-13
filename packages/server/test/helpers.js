@@ -71,7 +71,7 @@ export async function conformance(t, base) {
   await t.test('protected path: refused in plaintext, served through the tunnel', async () => {
     const plain = await fetch(`${base}/api/secret`);
     assert.equal(plain.status, 403);
-    assert.deepEqual(await plain.json(), { error: 'tunnel_required' });
+    assert.equal(await plain.text(), '', 'a bare 403: nothing says why');
     const { tunnel } = client(base);
     assert.deepEqual(await tunnel.get('/api/secret'), { secret: 'pineapple' });
     assert.equal((await fetch(`${base}/api/text`)).status, 200, 'unprotected paths stay reachable in plaintext');
@@ -85,7 +85,7 @@ export async function conformance(t, base) {
     const replay = await again(sent.reqBody);
     assert.equal(replay.status, 409);
     assert.deepEqual(await replay.json(), { error: 'pq_replay' });
-    const bent = Buffer.from(sent.reqBody); bent[12] ^= 1;
+    const bent = Buffer.from(sent.reqBody); bent[16 + 12] ^= 1;   // past the session id and the counter
     assert.equal((await again(bent)).status, 401);
     assert.equal(await tunnel.get('/api/text'), 'plain 텍스트', 'the session survives someone else\'s garbage');
   });

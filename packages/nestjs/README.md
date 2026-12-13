@@ -66,7 +66,10 @@ VeilgateModule.forRootAsync({
 | `basePath` | `string` | `'/pq'` | Prefix of the tunnel endpoints: they are `{basePath}{openPath}` and `{basePath}{callPath}`. |
 | `openPath` | `string` | `'/open'` | Path segment of the plaintext handshake endpoint, appended to `basePath`. Must match the client's `openPath`. |
 | `callPath` | `string` | `'/call'` | Path segment of the encrypted-record endpoint, appended to `basePath`. Must match the client's `callPath`. |
-| `sessionHeader` | `string` | `'X-PQ-Session'` | Name of the header that carries the session id. Compared case-insensitively. Must match the client's `sessionHeader`. |
+| `sessionHeader` | `string` | none | By default the session id is the first 16 bytes of each call body and there is no header. Set a name to read it from that request header instead; the client must be given the same name. |
+| `errorCodes` | `boolean` | `true` | `false` answers the tunnel's own errors with the status and an empty body. |
+| `inheritHeaders` | `boolean` | `true` | `false` gives your application only `Host` and the headers the client sent inside the tunnel; cookies of the outer request are dropped. |
+| `compress` | `string[]` | none | Path patterns whose responses are compressed before they are encrypted. Never paths that mix a secret with caller-chosen input. |
 | `fields` | object | field names unchanged | Renames the handshake JSON fields (a partial map merged over the defaults): `v`, `suites`, `pk` in the request, `suite`, `sid`, `ct` in the response (and `suite` in the 426 body). Must match the client's `fields`. |
 | `minLevel` | `3 \| 5` | `3` | Minimum NIST level a client must negotiate. `3` accepts `hybrid-768` and `hybrid-1024`; `5` accepts only `hybrid-1024`. |
 | `protectedPaths` | `string[]` | none | Path patterns answered only through the tunnel; a direct request gets `403`. `*` is one path segment, `**` any depth; `'/auth/**'` also matches `/auth`. |
@@ -87,12 +90,11 @@ Paths are matched against the URL as the client sends it. If the application use
 
 The module also exports the injection token `VEILGATE_OPTIONS` and the `VeilgateOptions` type.
 
-`openPath`, `callPath`, `sessionHeader` and `fields` change only how the plaintext handshake looks
-on the wire; configure the client and the module alike. They help hide the tunnel from path- and
-string-based fingerprinting (a filter that keys on `/pq/open` or on the field names), but they are
-not a substitute for the token or for TLS: the crypto, the encrypted records and the error codes
-are unchanged, and an attacker who inspects the traffic still sees a JSON handshake and a binary
-reply.
+`openPath`, `callPath`, `sessionHeader` and `fields` change names on the wire; configure the
+client and the module alike. Since 0.3 the handshake is sealed with a key derived from the token and
+the session id travels in the call body, so an observer sees two paths and binary bodies of padded
+length: no field name, no suite id, no Veilgate header. Renaming the paths removes the last fixed
+string. None of this replaces the token or TLS.
 
 ## Error behaviour
 
@@ -103,7 +105,7 @@ The same as `@veilgate-io/server`; the full table is in the
   session; clients re-handshake on their own), `401 unauthorized` (the request did not decrypt:
   wrong token or altered), `409 pq_replay`, `426 suite_required`, `429 locked`, `413 too_large`,
   `400 bad_request`.
-- A path in `protectedPaths` requested outside the tunnel gets `403 { "error": "tunnel_required" }`.
+- A path in `protectedPaths` requested outside the tunnel gets `403` with an empty body.
   This answer is produced before Nest's routing, so exception filters do not see it.
 - Whatever the application answers, including exceptions mapped by Nest (`NotFoundException`,
   validation errors), travels inside the tunnel and reaches the client with that status.

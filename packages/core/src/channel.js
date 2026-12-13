@@ -1,7 +1,7 @@
 // Veilgate channels (SPEC.md §13): a WebSocket carried inside the tunnel. Shared by client and
 // server; pure functions over WebCrypto, like protocol.js.
 //
-//   keys    okm = HKDF-SHA256(ikm = chan, salt = sn ‖ cn, info = "veilgate v1 ws", 64)
+//   keys    okm = HKDF-SHA256(ikm = chan, salt = sn ‖ cn, info = "veilgate v2 ws", 64)
 //           c2s = okm[0..32)   s2c = okm[32..64)
 //   record  counter(8) ‖ AES-256-GCM(plain) ‖ tag(16), as in §3; AAD "wsc" (client → server) or
 //           "wss" (server → client). Counters start at 1 and go up by exactly 1 per record.
@@ -22,7 +22,7 @@ export const CLOSE_UNAUTHORIZED = 4403;
 export const CLOSE_LOCKED = 4429;
 export const CLOSE_UPSTREAM = 4502;
 
-const INFO = utf8('veilgate v1 ws');
+const INFO = utf8('veilgate v2 ws');
 
 /** The two record keys of one WebSocket connection, from the session's `chan` and both nonces. */
 export async function deriveChannelKeys(chan, sn, cn) {

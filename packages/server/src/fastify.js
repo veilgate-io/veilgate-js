@@ -20,7 +20,7 @@ export function attachFastify(fastify, options) {
   fastify.addHook('onRequest', async (request, reply) => {
     const path = request.url.split('?')[0];
     if (engine.isProtected(path) && request.headers[INTERNAL] !== marker) {
-      return reply.code(403).header('Cache-Control', 'no-store').send({ error: 'tunnel_required' });
+      return reply.code(403).header('Cache-Control', 'no-store').send();   // no body: nothing says why
     }
   });
 
@@ -30,29 +30,38 @@ export function attachFastify(fastify, options) {
   fastify.options(engine.callPath, preflight);
 
   fastify.post(engine.openPath, async (request, reply) => {
-    const r = await engine.hello(request.body, client(request));
-    return reply.code(r.status).headers({ ...engine.corsHeaders(request.headers.origin), 'Cache-Control': 'no-store' }).send(r.json);
+    const r = await engine.hello(Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0), client(request));
+    reply.code(r.status).headers({ ...engine.corsHeaders(request.headers.origin), 'Cache-Control': 'no-store' });
+    if (r.bytes) return reply.header('Content-Type', 'application/octet-stream').send(r.bytes);
+    return r.json ? reply.send(r.json) : reply.send();
   });
 
   fastify.post(engine.callPath, { bodyLimit: engine.maxBodySize + 64 }, async (request, reply) => {
     const cors = engine.corsHeaders(request.headers.origin);
     const record = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
     const opened = await engine.open(request.headers[engine.sessionHeader], record, client(request));
-    if (opened.error) return reply.code(opened.error.status).headers({ ...cors, 'Cache-Control': 'no-store' }).send(opened.error.json);
+    if (opened.error) {
+      reply.code(opened.error.status).headers({ ...cors, 'Cache-Control': 'no-store' });
+      return opened.error.json ? reply.send(opened.error.json) : reply.send();
+    }
     let status = 400;
     let body = { error: 'bad_request' };
     let split = { inner: undefined, outer: {} };
     if (!opened.invalid) {
-      const headers = { ...request.headers, ...opened.headers, [INTERNAL]: marker };
+      const outer = engine.inheritHeaders ? request.headers : (request.headers.host ? { host: request.headers.host } : {});
+      const headers = { ...outer, ...opened.headers, [INTERNAL]: marker };
       for (const h of [engine.sessionHeader, 'content-length', 'content-type', 'transfer-encoding', 'accept-encoding']) if (!(h in opened.headers)) delete headers[h];
       const inject = { method: opened.method, url: opened.path, headers, remoteAddress: request.ip };
-      if (opened.body !== undefined) {
+      if (opened.raw) {
+        inject.payload = opened.raw;
+        headers['content-type'] ??= 'application/octet-stream';
+      } else if (opened.body !== undefined) {
         inject.payload = JSON.stringify(opened.body);
         headers['content-type'] ??= 'application/json';
       }
       const inner = await fastify.inject(inject);
       status = inner.statusCode;
-      body = VeilgateEngine.bodyValue(inner.rawPayload);
+      body = VeilgateEngine.bodyValue(inner.rawPayload, inner.headers['content-type']);
       split = engine.splitHeaders(inner.headers);
     }
     const sealed = await engine.seal(opened.ctx, status, body, split.inner);
